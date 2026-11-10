@@ -4,7 +4,8 @@ import { reactive } from "vue";
 export const auth = reactive({ token: null, me: null, embed: false });
 
 export class ApiError extends Error {
-  constructor(status, detail) { super(detail || String(status)); this.status = status; this.detail = detail; }
+  // code: kode error backend (mis. AUTH_INVALID_CREDENTIALS); detail: pesan backend (sudah bahasa Indonesia).
+  constructor(status, detail, code) { super(detail || String(status)); this.status = status; this.detail = detail; this.code = code; }
 }
 
 let onUnauthorized = () => {};
@@ -19,7 +20,14 @@ export async function api(path, { method = "GET", json, body, signal } = {}) {
   try { data = await r.json(); } catch { /* badan kosong */ }
   if (!r.ok) {
     if (r.status === 401 && auth.token) onUnauthorized();
-    throw new ApiError(r.status, data && typeof data.detail === "string" ? data.detail : r.statusText);
+    // Backend (medvoice-server) membalas { error: { code, message } }; bentuk lama { detail } tetap diterima.
+    const e = data && data.error && typeof data.error === "object" ? data.error : null;
+    const detail = e ? e.message : data && typeof data.detail === "string" ? data.detail : r.statusText;
+    throw new ApiError(r.status, detail, e ? e.code : undefined);
+  }
+  // Backend membungkus respons sukses dalam { data, meta? }; buka amplopnya agar pemanggil menerima isinya langsung.
+  if (data && typeof data === "object" && "data" in data && !("access_token" in data)) {
+    return data.meta && data.data && typeof data.data === "object" && !Array.isArray(data.data) ? { ...data.data, meta: data.meta } : data.data;
   }
   return data;
 }
@@ -79,4 +87,10 @@ const ERR = {
   not_approved: "SOAP belum disetujui dokter, jadi belum boleh dikirim.",
   hospital_name_invalid: "Nama RS: huruf kecil, angka, dan tanda strip, 3-60 karakter (mis. rs-harapan-bandung).",
 };
-export const errText = (e) => (e && ERR[e.detail]) || (e && e.detail) || "Terjadi kesalahan.";
+// Kode backend huruf besar (AUTH_INVALID_CREDENTIALS) dicocokkan ke kunci ERR (invalid_credentials); bila tidak ada, pakai pesan backend.
+const codeKey = (c) => (c ? String(c).toLowerCase() : "");
+export const errText = (e) => {
+  if (!e) return "Terjadi kesalahan.";
+  const k = codeKey(e.code);
+  return ERR[k] || ERR[k.replace(/^auth_/, "")] || ERR[e.detail] || e.detail || "Terjadi kesalahan.";
+};

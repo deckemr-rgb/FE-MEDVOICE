@@ -15,3 +15,11 @@ services:
     ports:
       - "127.0.0.1:${WEB_PORT:-8080}:80"        # UI: http://localhost:8080/ui/
     restart: unless-stopped
+    networks:
+      - default
+      - medvoice-go      # network backend (medvoice-server); API_UPSTREAM=http://app:8080
+
+networks:
+  medvoice-go:
+    external: true
+    name: medvoice-go_default

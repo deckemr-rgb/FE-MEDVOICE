@@ -13,7 +13,10 @@ export default defineConfig(({ mode }) => {
     build: { outDir: "dist", emptyOutDir: true, sourcemap: false },
     server: {
       port: Number(env.DEV_PORT || 5173),
-      proxy: { "/v1": { target: env.DEV_API_UPSTREAM || "http://localhost:8000", changeOrigin: true, ws: true } },
+      proxy: {
+        // backend (medvoice-server) memakai prefix /api/v1; frontend memanggil /v1
+        "/v1": { target: env.DEV_API_UPSTREAM || "http://localhost:8090", changeOrigin: true, ws: true, rewrite: (p) => p.replace(/^\/v1/, "/api/v1") },
+      },
     },
   };
 });
