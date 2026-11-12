@@ -1,7 +1,7 @@
 <script setup>
 import { onMounted, ref } from "vue";
 import { useRouter, useRoute } from "vue-router";
-import { Eye, EyeOff, Lock, Mail, Mic, FileText, ShieldCheck, Server } from "lucide-vue-next";
+import { Eye, EyeOff, Lock, Mail, Mic, FileText, ShieldCheck } from "lucide-vue-next";
 import { ApiError, errText, homePath, login, mustChangePassword, requestPasswordReset } from "../api.js";
 import Logo from "../components/Logo.vue";
 import heroLogo from "../assets/logo-hero.png";   // versi untuk latar gelap (teks putih)
@@ -91,8 +91,6 @@ async function sendForgot() {
         <p v-if="changed && !err" class="banner info" role="status">Kata sandi berhasil diganti. Silakan masuk dengan kata sandi baru.</p>
         <p v-if="err" class="banner bad" role="alert">{{ err }}</p>
         <button class="btn btn-primary btn-lg btn-block" :disabled="busy">{{ busy ? "Memeriksa…" : "Masuk" }}</button>
-        <div class="or"><span>atau</span></div>
-        <button type="button" class="btn btn-lg btn-block" disabled title="Belum tersedia pada integrasi ini"><Server :size="18" />Masuk dengan SSO SIMRS</button>
       </form>
     </section>
   </div>

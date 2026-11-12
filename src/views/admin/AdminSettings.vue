@@ -3,11 +3,11 @@
 // Status layanan STT/LLM, terminologi, dan daftar peran ada di halaman Sistem (khusus superadmin).
 import { computed, onMounted, ref } from "vue";
 import { Trash2 } from "lucide-vue-next";
-import { api, errText } from "../../api.js";
+import { api, can, errText } from "../../api.js";
 import Modal from "../../components/Modal.vue";
 import AuditLog from "./AuditLog.vue";
 
-const TABS = [["privasi", "Data & Privasi"], ["audit", "Log audit"]];
+const TABS = [["privasi", "Data & Privasi"], ...(can("audit:read") ? [["audit", "Log audit"]] : [])];
 const RETENTION = [7, 14, 30, 60, 90, 180, 365];
 const SESSION = [[30, "30 menit"], [60, "1 jam"], [120, "2 jam"], [240, "4 jam"], [480, "8 jam"], [720, "12 jam"], [1440, "24 jam"]];
 const DEFAULT_CONSENT = "Percakapan akan direkam dan diubah menjadi teks untuk membantu dokter menyusun rekam medis. Audio dihapus sesuai kebijakan retensi rumah sakit, dan hasil AI selalu ditinjau dokter.";

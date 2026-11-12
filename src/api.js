@@ -45,7 +45,14 @@ export async function restoreSession() {
   try { t = sessionStorage.getItem(KEY); } catch { /* diblokir */ }
   if (!t) return;
   auth.token = t;
-  try { auth.me = await api("/me"); } catch { auth.token = null; auth.me = null; store(null); }
+  await ensureMe();
+}
+
+// ensureMe memuat profil bila belum ada. Hanya 401 (token ditolak) yang mengakhiri sesi; gangguan sementara
+// (terlalu banyak permintaan, jaringan) membiarkan token dan dicoba lagi pada navigasi berikutnya.
+export async function ensureMe() {
+  if (!auth.token || auth.me) return;
+  try { auth.me = await api("/me"); } catch (e) { if (e instanceof ApiError && e.status === 401) logout(); }
 }
 
 export async function login(username, password) {
@@ -57,10 +64,30 @@ export async function login(username, password) {
 
 // Kata sandi sementara (dari admin/reset) wajib diganti dulu; router menahan pengguna di halaman ganti kata sandi.
 export const mustChangePassword = () => !!auth.me?.must_change_password;
-export const isAdmin = () => auth.me?.role === "admin";
-export const isSuperadmin = () => auth.me?.role === "superadmin";
-export const canAdmin = () => isAdmin() || isSuperadmin();                         // melihat bagian ADMIN RS
-export const homePath = () => (isSuperadmin() ? "/admin/pengguna" : "/queue");
+// Hak akses: server memeriksa IZIN (mis. "soap:approve") di tiap endpoint; /me mengembalikan izin efektif pengguna dan
+// UI menampilkan menu/tombol menurut daftar itu. Nama peran tidak pernah dipakai untuk memutuskan akses.
+export const can = (perm) => !!auth.me?.permissions?.includes(perm);
+export const isSuperadmin = () => can("hospital:manage");                          // pengelola platform
+// Halaman bagian admin yang boleh dibuka pengguna ini, urut tampil di menu. `page` = segmen /admin/<page>.
+export const adminPages = () => [
+  { page: "pengguna", label: isSuperadmin() ? "Pengguna & Rumah Sakit" : "Pengguna", show: can("user:manage") || can("hospital:manage") },
+  { page: "peran", label: "Peran & Izin", show: can("role:manage") },
+  { page: "antrean", label: "Antrean & Unit", show: can("visit:manage") },
+  { page: "integrasi", label: "Integrasi SIMRS", show: can("integration:manage") },
+  { page: "pengaturan", label: "Pengaturan", show: can("settings:manage") },
+  { page: "audit", label: "Log Audit", show: can("audit:read") && !can("settings:manage") },   // yang punya Pengaturan melihat audit di sana
+  { page: "sistem", label: "Status Sistem", show: can("system:read") },
+].filter((x) => x.show);
+export const canAdmin = () => adminPages().length > 0;
+export const homePath = () => (can("queue:view") ? "/queue" : canAdmin() ? "/admin/" + adminPages()[0].page : "/profil");
+// Label izin untuk tampilan (profil). Sumber resminya tabel account.permission di server; ini hanya teks UI.
+export const PERM_LABEL = {
+  "queue:view": "Melihat antrean", "session:record": "Merekam konsultasi", "session:read": "Melihat sesi sendiri",
+  "soap:edit": "Mengedit SOAP & kode", "soap:approve": "Menyetujui SOAP", "soap:submit": "Mengirim SOAP ke SIMRS",
+  "visit:manage": "Mengelola antrean & unit", "user:manage": "Mengelola pengguna", "role:manage": "Mengelola peran & izin",
+  "integration:manage": "Mengelola integrasi SIMRS", "settings:manage": "Mengelola pengaturan", "audit:read": "Melihat log audit",
+  "hospital:manage": "Mengelola rumah sakit", "system:read": "Melihat status sistem",
+};
 export const ROLE_LABEL = { dokter: "Dokter", admin: "Admin RS", superadmin: "Superadmin" };
 
 // logout: bersihkan sesi di tab ini saja (dipakai saat server sudah menolak token).
@@ -77,6 +104,8 @@ export const requestPasswordReset = (username) => api("/auth/password-reset-requ
 
 const ERR = {
   invalid_credentials: "Akun atau kata sandi salah.", rate_limited: "Terlalu banyak percobaan. Coba lagi sebentar lagi.",
+  forbidden: "Peran Anda tidak memiliki izin untuk aksi ini.",
+  role_escalation: "Anda tidak dapat memberikan izin administratif yang tidak Anda miliki.",
   account_locked: "Akun terkunci sementara karena terlalu banyak percobaan masuk yang gagal. Coba lagi nanti atau hubungi admin.",
   password_change_required: "Kata sandi sementara harus diganti terlebih dahulu.",
   consent_required: "Persetujuan pasien wajib sebelum merekam.", session_not_recording: "Sesi ini sudah tidak merekam.",

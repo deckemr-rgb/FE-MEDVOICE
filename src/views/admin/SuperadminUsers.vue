@@ -64,7 +64,7 @@ async function toggle() {
     <div class="adm-main">
       <p v-if="err" class="banner bad" role="alert" style="margin-bottom: 12px">{{ err }}</p>
       <p v-if="notice" class="adm-ok" role="status" style="margin-bottom: 12px">{{ notice }}</p>
-      <AdminUsers :base="base" :heading="heading" @loaded="load" />
+      <AdminUsers :base="base" :heading="heading" @changed="load" />
     </div>
 
     <aside class="adm-side">

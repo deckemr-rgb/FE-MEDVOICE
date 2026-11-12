@@ -12,7 +12,7 @@ import SecretModal from "../../components/SecretModal.vue";
 import ResetRequests from "./ResetRequests.vue";
 
 const props = defineProps({ base: { type: String, default: "/admin/users" }, heading: { type: String, default: "Pengguna" } });
-const emit = defineEmits(["loaded"]);
+const emit = defineEmits(["changed"]);   // changed: ada data yang berubah (induk memuat ulang ringkasannya)
 
 const data = ref(null), q = ref(""), err = ref(""), notice = ref(""), loading = ref(false), menu = ref(null);
 const form = ref(null), busy = ref(false), formErr = ref("");
@@ -27,7 +27,7 @@ async function load() {
   try {
     const r = await api(props.base + (q.value.trim() ? "?q=" + encodeURIComponent(q.value.trim()) : ""));
     if (my !== seq) return;
-    data.value = r; emit("loaded", r);
+    data.value = r;
   } catch (e) { if (my === seq) err.value = errText(e); } finally { if (my === seq) loading.value = false; }
 }
 let timer;
@@ -75,7 +75,7 @@ async function save() {
       if (Object.keys(patch).length) await api(`${props.base}/${f.id}`, { method: "PUT", json: patch });
       form.value = null; notice.value = "Perubahan disimpan.";
     }
-    await load();
+    await load(); emit("changed");
   } catch (e) { formErr.value = errText(e); } finally { busy.value = false; }
 }
 
@@ -94,7 +94,7 @@ async function doConfirm() {
       await api(`${props.base}/${u.id}`, { method: "PUT", json: { active: kind === "enable" } });
       confirm.value = null; notice.value = kind === "enable" ? `${u.display_name} diaktifkan kembali.` : `${u.display_name} dinonaktifkan; tidak bisa login lagi.`;
     }
-    await load();
+    await load(); emit("changed");
   } catch (e) { confirm.value = null; err.value = errText(e); } finally { busy.value = false; }
 }
 </script>
@@ -104,7 +104,7 @@ async function doConfirm() {
     <p v-if="err" class="banner bad" role="alert">{{ err }}</p>
     <p v-if="notice" class="adm-ok" role="status">{{ notice }}</p>
 
-    <ResetRequests ref="requests" :base="base" @changed="load" />
+    <ResetRequests ref="requests" :base="base" @changed="load(); emit('changed')" />
 
     <section class="card adm-box">
       <header class="adm-cardhead">

@@ -1,15 +1,15 @@
 <script setup>
-import { computed, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { Bell, Moon, Sun, ChevronRight, History, LayoutGrid, LogOut, Menu, Mic, Search,SlidersHorizontal, Stethoscope, UserRound, Users, Link2 } from "lucide-vue-next";
-import { ROLE_LABEL, auth, canAdmin, isSuperadmin, signOut } from "../api.js";
+import { Activity, Bell, CalendarDays, Moon, Sun, ChevronRight, History, LayoutGrid, LogOut, Menu, Mic, ScrollText, Search, ShieldCheck, SlidersHorizontal, Stethoscope, UserRound, Users, Link2 } from "lucide-vue-next";
+import { ROLE_LABEL, adminPages, api, auth, can, canAdmin, isSuperadmin, signOut } from "../api.js";
 import { app } from "../store.js";
 import { initials } from "../format.js";
 import { theme, toggleTheme } from "../theme.js";
 import Logo from "./Logo.vue";
 
 const props = defineProps({
-  title: String, crumb: String, unit: { type: String, default: "Poli Umum" },
+  title: String, crumb: String, unit: { type: String, default: "" },
   search: { type: Boolean, default: true }, query: { type: String, default: "" }, bare: Boolean,
 });
 const emit = defineEmits(["update:query"]);
@@ -19,23 +19,46 @@ const bell = ref(false);
 watch(() => props.query, (v) => { q.value = v; });
 watch(() => route.fullPath, () => { app.navOpen = false; });
 
+// Menu mengikuti IZIN pengguna (dari /me), bukan nama perannya: peran buatan rumah sakit otomatis mendapat menu yang
+// sesuai. Server tetap menolak (403) apa pun di luar izin.
 const nav = computed(() => [
-  { to: "/queue", icon: LayoutGrid, label: "Antrean Pasien", on: route.path === "/queue" },
-  { to: app.activeSessionId ? `/session/${app.activeSessionId}` : "/queue", icon: Mic, label: "Sesi Aktif", on: route.path.startsWith("/session") },
-  { to: "/history", icon: History, label: "Riwayat Sesi", on: route.path === "/history" },
+  ...(can("queue:view") ? [{ to: "/queue", icon: LayoutGrid, label: "Antrean Pasien", on: route.path === "/queue" }] : []),
+  ...(can("session:record") ? [{ to: app.activeSessionId ? `/session/${app.activeSessionId}` : can("queue:view") ? "/queue" : "/history", icon: Mic, label: "Sesi Aktif", on: route.path.startsWith("/session") }] : []),
+  ...(can("session:read") ? [{ to: "/history", icon: History, label: "Riwayat Sesi", on: route.path === "/history" }] : []),
   { to: "/profil", icon: UserRound, label: "Profil Saya", on: route.path === "/profil" },
 ]);
-const admin = computed(() => [
-  { to: "/admin/pengguna", icon: Users, label: "Pengguna & Profil" },
-  { to: "/admin/integrasi", icon: Link2, label: "Integrasi SIMRS" },
-  { to: "/admin/pengaturan", icon: SlidersHorizontal, label: "Pengaturan" },
-].map((i) => ({ ...i, on: route.path === i.to })));
+const ICON = { pengguna: Users, peran: ShieldCheck, antrean: CalendarDays, integrasi: Link2, pengaturan: SlidersHorizontal, audit: ScrollText, sistem: Activity };
+const admin = computed(() => adminPages().map((x) => ({ to: "/admin/" + x.page, icon: ICON[x.page], label: x.label, on: route.path === "/admin/" + x.page })));
+
+// Unit di sidebar: dari antrean dokter hari ini (database); kosong = kotaknya tidak ditampilkan.
+const unitName = computed(() => props.unit || app.unit);
+
+// Lonceng: pemberitahuan dari data nyata, dimuat paling sering semenit sekali.
+//   izin user:manage : permintaan atur ulang kata sandi yang menunggu (client-nya sendiri)
+//   izin queue:view  : SOAP yang menunggu review (sekaligus mengisi unit hari ini)
+async function loadNotif() {
+  if (props.bare || auth.embed || !auth.token || Date.now() - app.notifAt < 60000) return;
+  app.notifAt = Date.now();
+  const out = [];
+  if (can("user:manage")) {
+    try { const r = await api("/admin/users/password-reset-requests"); if (r.total) out.push({ text: `${r.total} permintaan atur ulang kata sandi menunggu`, to: "/admin/pengguna" }); } catch { /* lonceng tidak boleh mengganggu halaman */ }
+  }
+  if (can("queue:view")) {
+    try {
+      const q = await api("/queue");
+      app.unit = q.unit || "";
+      if (q.stats?.review) out.push({ text: `${q.stats.review} SOAP menunggu review`, to: "/history" });
+    } catch { /* idem */ }
+  }
+  app.notif = out;
+}
+onMounted(loadNotif);
 
 function submit() {
   if (route.path === "/queue") return;                       // antrean menyaring langsung
   router.push({ path: "/history", query: q.value ? { q: q.value } : {} });
 }
-async function out() { await signOut(); router.replace("/login"); }
+async function out() { await signOut(); Object.assign(app, { activeSessionId: null, unit: "", notif: [], notifAt: 0 }); router.replace("/login"); }
 </script>
 
 <template>
@@ -44,13 +67,13 @@ async function out() { await signOut(); router.replace("/login"); }
     <div v-if="app.navOpen" class="scrim" @click="app.navOpen = false" />
     <aside class="side no-print" :class="{ open: app.navOpen }">
       <div class="brand"><Logo dark /></div>
-      <div class="unit">
+      <div v-if="unitName" class="unit">
         <Stethoscope :size="18" class="unit-ic" />
-        <div><div class="cap">Unit aktif</div><div class="unit-name">{{ unit }}</div></div>
+        <div><div class="cap">Unit hari ini</div><div class="unit-name">{{ unitName }}</div></div>
       </div>
       <nav>
         <router-link v-for="n in nav" :key="n.label" :to="n.to" class="nav" :class="{ on: n.on }"><component :is="n.icon" :size="20" />{{ n.label }}</router-link>
-        <div v-if="canAdmin()" class="sect">ADMIN RS</div>
+        <div v-if="canAdmin()" class="sect">{{ isSuperadmin() ? "PLATFORM" : "ADMIN RS" }}</div>
         <router-link v-for="n in canAdmin() ? admin : []" :key="n.label" :to="n.to" class="nav" :class="{ on: n.on }"><component :is="n.icon" :size="20" />{{ n.label }}</router-link>
       </nav>
       <div class="me">
@@ -76,8 +99,11 @@ async function out() { await signOut(); router.replace("/login"); }
           <Sun v-if="theme.dark" :size="18" /><Moon v-else :size="18" />
         </button>
         <div class="bellwrap">
-          <button class="ic bell" aria-label="Notifikasi" @click="bell = !bell"><Bell :size="18" /></button>
-          <div v-if="bell" class="pop card" @click="bell = false">Tidak ada notifikasi.</div>
+          <button class="ic bell" :aria-label="app.notif.length ? `Notifikasi (${app.notif.length})` : 'Notifikasi'" @click="bell = !bell"><Bell :size="18" /><i v-if="app.notif.length" class="dot" /></button>
+          <div v-if="bell" class="pop card" @click="bell = false">
+            <router-link v-for="n in app.notif" :key="n.to" :to="n.to" class="notif">{{ n.text }}</router-link>
+            <span v-if="!app.notif.length">Tidak ada notifikasi.</span>
+          </div>
         </div>
       </header>
       <main class="content"><slot /></main>
@@ -127,7 +153,8 @@ nav { display: flex; flex-direction: column; gap: 4px; flex: 1; overflow-y: auto
 .search input { flex: 1; border: 0; outline: 0; background: transparent; min-width: 0; color: var(--ink); }
 .mid:not(:empty) + .search { margin-left: 0; }
 .bell { border: 1px solid var(--border); }
-.bellwrap { position: relative; } .pop { position: absolute; right: 0; top: 44px; padding: 12px 16px; white-space: nowrap; box-shadow: var(--shadow-pop); z-index: 20; color: var(--muted); }
+.bellwrap { position: relative; } .bell { position: relative; } .dot { position: absolute; top: 7px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
+.notif { display: block; padding: 6px 0; color: var(--ink); font-weight: 600; } .notif:hover { color: var(--purple-600); } .pop { position: absolute; right: 0; top: 44px; padding: 12px 16px; white-space: nowrap; box-shadow: var(--shadow-pop); z-index: 20; color: var(--muted); }
 .content { flex: 1; min-height: 0; overflow-y: auto; padding: 24px 28px 28px; }
 .burger { display: none; }
 .scrim { display: none; }

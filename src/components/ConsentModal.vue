@@ -7,7 +7,7 @@ import { listMics, loadMicPrefs, saveMicPrefs } from "../live/devices.js";
 import Modal from "./Modal.vue";
 
 // patient = baris antrean; null = sesi manual (petugas mengetik no. rawat).
-const props = defineProps({ patient: Object, unit: { type: String, default: "Poli Umum" } });
+const props = defineProps({ patient: Object, unit: { type: String, default: "" } });
 const emit = defineEmits(["close", "started"]);
 
 const METHODS = ["Lisan", "Tanda tangan digital", "Formulir kertas"];
@@ -45,7 +45,7 @@ async function start() {
     <div class="pt">
       <template v-if="patient">
         <span class="avatar lg">{{ initials(patient.name) }}</span>
-        <div><div class="nm">{{ patient.name }}</div><div class="caption">RM {{ patient.rm }} · {{ sexAge(patient) }} · {{ unit }}</div></div>
+        <div><div class="nm">{{ patient.name }}</div><div class="caption">RM {{ patient.rm }} · {{ sexAge(patient) }}<template v-if="unit"> · {{ unit }}</template></div></div>
       </template>
       <div v-else class="field" style="flex: 1">
         <label for="nr">No. rawat</label>

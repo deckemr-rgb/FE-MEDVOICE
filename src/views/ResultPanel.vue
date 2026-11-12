@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { Copy, Link2, Plus, ShieldCheck, Sparkles, X } from "lucide-vue-next";
-import { api, errText } from "../api.js";
+import { api, can, errText } from "../api.js";
 import { FIELD } from "../fields.js";
 import { clockHM, dur, initials, mmss, sexAge } from "../format.js";
 import ChatBubble from "../components/ChatBubble.vue";
@@ -30,8 +30,21 @@ const draft = ref([]), lastSaved = ref(""), savedAt = ref(null), saveErr = ref("
 const ack = ref(false), busy = ref(false), actErr = ref(""), confirm = ref(false), copied = ref(false);
 let uid = 0, timer = null, chain = Promise.resolve();
 
+// Jejak sesi: siapa melakukan apa dan kapan pada sesi ini (tanpa isi transkrip/SOAP). Dimuat saat tabnya dibuka.
+const TRAIL = { "session.create": "Sesi dibuat (persetujuan pasien tercatat)", "audio.upload": "Audio diunggah", "session.finish": "Rekaman diselesaikan",
+  "audio.deleted": "Audio dihapus setelah transkripsi", "soap.ai_generated": "Draf SOAP disusun AI", "review.view": "Hasil dibuka untuk ditinjau",
+  "code.set": "Kode dipilih", "soap.edit": "SOAP diedit", "soap.approve": "SOAP disetujui", "simrs.submit": "SOAP dikirim ke SIMRS", "simrs.submit_failed": "Pengiriman ke SIMRS gagal" };
+const WHO = { user: "Pengguna", api_client: "SIMRS (kunci API)", system: "Sistem", ai: "AI" };
+const trail = ref(null), trailErr = ref("");
+async function loadTrail() {
+  trailErr.value = "";
+  try { trail.value = await api(`/sessions/${id()}/audit`); } catch (e) { trailErr.value = errText(e); }
+}
+
 const status = computed(() => review.value?.session.status);
-const readOnly = computed(() => status.value === "approved" || status.value === "submitted");
+// Tanpa izin soap:edit SOAP hanya bisa dibaca; menyetujui dan mengirim butuh soap:approve + soap:submit (server menegakkannya).
+const mayFinalize = can("soap:approve") && can("soap:submit");
+const readOnly = computed(() => status.value === "approved" || status.value === "submitted" || !can("soap:edit"));
 const items = computed(() => review.value?.items || []);
 const codes = computed(() => review.value?.codes || []);
 const segs = computed(() => review.value?.transcript.segments || []);
@@ -184,6 +197,7 @@ const canSend = computed(() => ack.value && !busy.value && !!draft.value.some(re
         <button role="tab" :aria-selected="tab === 'info'" :class="{ on: tab === 'info' }" @click="tab = 'info'">Info Klinis <span class="n">{{ items.length }}</span></button>
         <button role="tab" :aria-selected="tab === 'soap'" :class="{ on: tab === 'soap' }" @click="tab = 'soap'">SOAP</button>
         <button role="tab" :aria-selected="tab === 'kode'" :class="{ on: tab === 'kode' }" @click="tab = 'kode'">Kode Terminologi <span class="n">{{ codes.length }}</span></button>
+        <button role="tab" :aria-selected="tab === 'jejak'" :class="{ on: tab === 'jejak' }" @click="tab = 'jejak'; loadTrail()">Jejak Sesi</button>
       </nav>
 
       <!-- Transkrip -->
@@ -239,12 +253,23 @@ const canSend = computed(() => ack.value && !busy.value && !!draft.value.some(re
               <p v-if="flagged" class="banner" style="padding: 8px 10px">{{ flagged }} kalimat bertanda "Perlu dicek". Periksa sebelum menyetujui.</p>
               <label class="check"><input v-model="ack" type="checkbox" :disabled="status === 'submitted'" /><span>Saya telah meninjau SOAP dan kode di atas</span></label>
               <p v-if="actErr" class="banner bad" role="alert" style="padding: 8px 10px">{{ actErr }}</p>
-              <button class="btn btn-navy btn-lg btn-block" :disabled="!canSend || status === 'submitted'" data-testid="approve" @click="confirm = true">
+              <button class="btn btn-navy btn-lg btn-block" :disabled="!mayFinalize || !canSend || status === 'submitted'" :title="mayFinalize ? '' : 'Peran Anda tidak boleh menyetujui atau mengirim SOAP'" data-testid="approve" @click="confirm = true">
                 <ShieldCheck :size="18" />{{ busy ? "Memproses…" : status === "approved" ? "Kirim ulang ke SIMRS" : "Setujui & Kirim ke SIMRS" }}
               </button>
             </div>
           </template>
         </CodesPanel>
+      </div>
+
+      <!-- Jejak sesi -->
+      <div v-else-if="tab === 'jejak'" class="pane trail">
+        <p class="caption" style="margin-bottom: 12px">Catatan audit sesi ini: siapa melakukan apa dan kapan. Isi percakapan dan SOAP tidak pernah dicatat di sini.</p>
+        <p v-if="trailErr" class="banner bad" role="alert">{{ trailErr }}</p>
+        <ol v-else-if="trail" class="tl">
+          <li v-for="(t, i) in trail" :key="i"><span class="tl-t">{{ clockHM(t.at) }}</span><span class="tl-a">{{ TRAIL[t.action] || t.action }}</span><span class="caption">{{ WHO[t.actor_type] || t.actor_type }}</span></li>
+          <li v-if="!trail.length" class="caption">Belum ada catatan.</li>
+        </ol>
+        <p v-else class="caption">Memuat…</p>
       </div>
 
       <!-- Kode -->
@@ -259,7 +284,7 @@ const canSend = computed(() => ack.value && !busy.value && !!draft.value.some(re
             <div class="ap">
               <label class="check"><input v-model="ack" type="checkbox" :disabled="status === 'submitted'" /><span>Saya telah meninjau SOAP dan kode di atas</span></label>
               <p v-if="actErr" class="banner bad" role="alert" style="padding: 8px 10px">{{ actErr }}</p>
-              <button class="btn btn-navy btn-lg btn-block" :disabled="!canSend || status === 'submitted'" @click="confirm = true"><ShieldCheck :size="18" />{{ status === "approved" ? "Kirim ulang ke SIMRS" : "Setujui & Kirim ke SIMRS" }}</button>
+              <button class="btn btn-navy btn-lg btn-block" :disabled="!mayFinalize || !canSend || status === 'submitted'" :title="mayFinalize ? '' : 'Peran Anda tidak boleh menyetujui atau mengirim SOAP'" @click="confirm = true"><ShieldCheck :size="18" />{{ status === "approved" ? "Kirim ulang ke SIMRS" : "Setujui & Kirim ke SIMRS" }}</button>
             </div>
           </template>
         </CodesPanel>
@@ -284,6 +309,11 @@ const canSend = computed(() => ack.value && !busy.value && !!draft.value.some(re
 .res { display: grid; gap: 14px; max-width: 1400px; margin: 0 auto; }
 .top { overflow: hidden; }
 .hd { display: flex; align-items: center; gap: 14px; padding: 16px 20px; flex-wrap: wrap; } .who { flex: 1; min-width: 0; } .nm { font-weight: 700; font-size: 16px; }
+.trail { padding: 20px; }
+.tl { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.tl li { display: grid; grid-template-columns: 56px 1fr auto; gap: 12px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.tl-t { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+.tl-a { font-weight: 600; }
 .tabs { display: flex; gap: 8px; padding: 0 12px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); overflow-x: auto; }
 .tabs button { display: inline-flex; align-items: center; gap: 8px; height: 48px; padding: 0 16px; border: 0; background: none; color: var(--muted); font-weight: 500; border-bottom: 2px solid transparent; white-space: nowrap; margin-bottom: -1px; }
 .tabs button.on { color: var(--purple-600); font-weight: 700; border-bottom-color: var(--purple-600); }

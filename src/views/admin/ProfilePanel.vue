@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { Eye, EyeOff, Lock } from "lucide-vue-next";
-import { api, auth, errText, logout } from "../../api.js";
+import { PERM_LABEL, api, auth, errText, logout } from "../../api.js";
 import { dateShort, initials } from "../../format.js";
 
 const router = useRouter();
@@ -42,6 +42,8 @@ async function save() {
         <dt>Nama pengguna</dt><dd>{{ me.username }}</dd>
         <dt>ID dokter di SIMRS</dt><dd>{{ me.simrs_user_id || "—" }}</dd>
         <dt>Login terakhir</dt><dd>{{ me.last_login_at ? dateShort(me.last_login_at) : "—" }}</dd>
+        <dt>Hak akses</dt><dd><div class="pf-chips"><span v-for="p in me.permissions || []" :key="p" class="pf-chip">{{ PERM_LABEL[p] || p }}</span>
+          <span v-if="!(me.permissions || []).length" class="adm-sub">—</span></div></dd>
       </dl>
     </section>
 
@@ -66,3 +68,8 @@ async function save() {
     </form>
   </div>
 </template>
+
+<style scoped>
+.pf-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pf-chip { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--purple-50); color: var(--purple-700); }
+</style>

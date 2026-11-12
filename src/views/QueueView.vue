@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { CircleCheck, Clock, FileText, Mic, Plus, RefreshCw, Users } from "lucide-vue-next";
-import { api, errText } from "../api.js";
+import { api, can, errText } from "../api.js";
 import { dateLong, durLong, initials, sexAge } from "../format.js";
 import { app } from "../store.js";
 import AppShell from "../components/AppShell.vue";
@@ -14,7 +14,7 @@ const consentFor = ref(undefined);     // undefined = tertutup, null = sesi manu
 
 async function load() {
   loading.value = true; err.value = "";
-  try { data.value = await api("/queue"); } catch (e) { err.value = errText(e); } finally { loading.value = false; }
+  try { data.value = await api("/queue"); app.unit = data.value.unit || ""; } catch (e) { err.value = errText(e); } finally { loading.value = false; }
 }
 onMounted(load);
 
@@ -37,7 +37,7 @@ function started(id) { consentFor.value = undefined; app.activeSessionId = id; r
 </script>
 
 <template>
-  <AppShell title="Antrean Pasien" crumb="Beranda" :unit="data?.unit || 'Poli Umum'" v-model:query="search">
+  <AppShell title="Antrean Pasien" crumb="Beranda" :unit="data?.unit || ''" v-model:query="search">
     <p v-if="err" class="banner bad" role="alert">{{ err }}</p>
 
     <section class="stats">
@@ -49,13 +49,13 @@ function started(id) { consentFor.value = undefined; app.activeSessionId = id; r
 
     <section class="card tbl">
       <header class="th">
-        <div class="t"><span class="h2">Antrean {{ data?.unit || "Poli Umum" }}</span><span class="caption">· {{ data?.date ? dateLong(data.date) : "" }}</span></div>
+        <div class="t"><span class="h2">Antrean{{ data?.unit ? " " + data.unit : "" }}</span><span class="caption">· {{ data?.date ? dateLong(data.date) : "" }}</span></div>
         <div class="acts">
           <button class="chip" :class="{ active: filter === 'semua' }" @click="filter = 'semua'">Semua ({{ counts.semua }})</button>
           <button class="chip" :class="{ active: filter === 'menunggu' }" @click="filter = 'menunggu'">Menunggu ({{ counts.menunggu }})</button>
           <button class="chip" :class="{ active: filter === 'selesai' }" @click="filter = 'selesai'">Selesai ({{ counts.selesai }})</button>
           <button class="btn btn-sm" :disabled="loading" @click="load"><RefreshCw :size="15" :class="{ spin: loading }" />Sinkron SIMRS</button>
-          <button class="btn btn-sm btn-navy" @click="consentFor = null"><Plus :size="15" />Sesi Manual</button>
+          <button v-if="can('session:record')" class="btn btn-sm btn-navy" @click="consentFor = null"><Plus :size="15" />Sesi Manual</button>
         </div>
       </header>
 
@@ -73,7 +73,7 @@ function started(id) { consentFor.value = undefined; app.activeSessionId = id; r
                 <button v-if="i.state === 'selesai'" class="btn btn-sm" @click="open(i)">Lihat</button>
                 <button v-else-if="i.state === 'diperiksa'" class="btn btn-sm btn-soft" @click="open(i)">Lanjutkan</button>
                 <button v-else-if="i.state === 'belum_hadir'" class="btn btn-sm" disabled>Mulai Sesi</button>
-                <button v-else class="btn btn-sm btn-primary" @click="consentFor = i"><Mic :size="14" />Mulai Sesi</button>
+                <button v-else class="btn btn-sm btn-primary" :disabled="!can('session:record')" :title="can('session:record') ? '' : 'Peran Anda tidak boleh merekam'" @click="consentFor = i"><Mic :size="14" />Mulai Sesi</button>
               </td>
             </tr>
             <tr v-if="!shown.length"><td colspan="6" class="empty">Tidak ada pasien pada daftar ini.</td></tr>
@@ -88,7 +88,7 @@ function started(id) { consentFor.value = undefined; app.activeSessionId = id; r
       </div>
     </section>
 
-    <ConsentModal v-if="consentFor !== undefined" :patient="consentFor" :unit="data?.unit || 'Poli Umum'" @close="consentFor = undefined" @started="started" />
+    <ConsentModal v-if="consentFor !== undefined" :patient="consentFor" :unit="data?.unit || ''" @close="consentFor = undefined" @started="started" />
   </AppShell>
 </template>
 

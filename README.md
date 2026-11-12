@@ -83,3 +83,25 @@ nginx.conf.template  konfigurasi nginx untuk container
 - **Port bentrok**: ubah `DEV_PORT` atau `WEB_PORT` di `.env`, lalu `make dev` / `make up` lagi.
 - **Docker di Linux tidak bisa mencapai backend di host**: `docker-compose.yml` sudah memetakan `host.docker.internal` ke host-gateway. Pastikan backend mendengarkan di `0.0.0.0`, bukan hanya `127.0.0.1`.
 - **Widget tidak bisa di-embed di web RS**: tambahkan origin web RS ke `FRAME_ANCESTORS`, lalu rebuild container.
+
+## Halaman dan hak akses
+
+Menu dan tombol mengikuti **izin** pengguna (`permissions` dari `GET /v1/me`), bukan nama perannya; server tetap menolak
+(403) apa pun di luar izin. Fungsi `can("soap:approve")` dan daftar `adminPages()` ada di `src/api.js`.
+
+| Halaman | Alamat | Izin |
+|---|---|---|
+| Antrean Pasien | `#/queue` | `queue:view` (mulai sesi: `session:record`) |
+| Sesi & Riwayat | `#/session/:id`, `#/history` | `session:read` (edit: `soap:edit`; setujui & kirim: `soap:approve` + `soap:submit`) |
+| Pengguna (+ permintaan atur ulang kata sandi, buka kunci) | `#/admin/pengguna` | `user:manage`; pengelola platform: `hospital:manage` |
+| Peran & Izin | `#/admin/peran` | `role:manage` |
+| Antrean & Unit | `#/admin/antrean` | `visit:manage` |
+| Integrasi SIMRS | `#/admin/integrasi` | `integration:manage` |
+| Pengaturan (+ log audit) | `#/admin/pengaturan` | `settings:manage` (tab audit: `audit:read`) |
+| Log Audit | `#/admin/audit` | `audit:read` tanpa `settings:manage` |
+| Status Sistem | `#/admin/sistem` | `system:read` |
+| Profil Saya | `#/profil` | semua pengguna |
+
+Alur akun: kata sandi sementara dari admin memaksa pengguna ke `#/ganti-sandi` sampai diganti; setelah ganti kata sandi
+pengguna masuk lagi; "Lupa kata sandi?" di halaman login mengirim permintaan ke admin RS (tanpa tautan/token); tombol
+keluar mencabut token di server.

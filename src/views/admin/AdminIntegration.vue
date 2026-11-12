@@ -70,7 +70,7 @@ const EVENTS = [["session.processed", "Draf SOAP selesai disusun AI"], ["session
         </div>
         <p v-if="lt" class="adm-hint">Uji terakhir: <b>{{ lt.ok ? "berhasil" : "gagal" }}</b><template v-if="lt.ms != null"> · {{ lt.ms }} ms</template><template v-if="lt.at"> · {{ dateShort(lt.at) }}</template>
           <template v-if="testRes && !testRes.ok"> · jenis galat: {{ testRes.detail }}</template></p>
-        <p class="adm-hint">Saat ini hanya adapter <b>mock</b> (data contoh) yang tersedia. Adapter untuk SIMRS nyata menunggu dokumentasi REST SIMRS rumah sakit.</p>
+        <p class="adm-hint">Adapter <b>internal</b>: antrean dan data pasien disimpan di database MedVoice. Isi lewat menu <b>Antrean &amp; Unit</b>, atau biarkan SIMRS mengirimnya dengan kunci API ke <code>POST /api/v1/visits/sync</code>. SOAP yang disetujui tersimpan di MedVoice; adapter untuk mengirim ke SIMRS menunggu dokumentasi REST SIMRS rumah sakit.</p>
       </section>
       <SubmissionsTab />
     </template>
