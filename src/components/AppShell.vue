@@ -2,7 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { Bell, Moon, Sun, ChevronRight, History, LayoutGrid, LogOut, Menu, Mic, Search,SlidersHorizontal, Stethoscope, UserRound, Users, Link2 } from "lucide-vue-next";
-import { ROLE_LABEL, auth, canAdmin, isSuperadmin, logout } from "../api.js";
+import { ROLE_LABEL, auth, canAdmin, isSuperadmin, signOut } from "../api.js";
 import { app } from "../store.js";
 import { initials } from "../format.js";
 import { theme, toggleTheme } from "../theme.js";
@@ -35,7 +35,7 @@ function submit() {
   if (route.path === "/queue") return;                       // antrean menyaring langsung
   router.push({ path: "/history", query: q.value ? { q: q.value } : {} });
 }
-function out() { logout(); router.replace("/login"); }
+async function out() { await signOut(); router.replace("/login"); }
 </script>
 
 <template>

@@ -119,7 +119,8 @@ async function toggle() {
           <div class="field adm-full"><label for="h-an">Nama lengkap</label><input id="h-an" v-model="form.display_name" class="input" required maxlength="200" placeholder="dr. Anisa Putri" /></div>
           <div class="field"><label for="h-ae">Email</label><input id="h-ae" v-model="form.email" class="input" type="email" autocomplete="off" placeholder="admin@rs.co.id" /></div>
           <div class="field"><label for="h-ai">NIP</label><input id="h-ai" v-model="form.nip" class="input" autocomplete="off" /></div>
-          <div class="field adm-full"><label for="h-ap">Kata sandi awal (opsional)</label><input id="h-ap" v-model="form.password" class="input" type="text" autocomplete="off" placeholder="Kosong = dibuatkan otomatis dan ditampilkan sekali" /></div>
+          <div class="field adm-full"><label for="h-ap">Kata sandi awal (opsional)</label><input id="h-ap" v-model="form.password" class="input" type="text" autocomplete="off" placeholder="Kosong = dibuatkan otomatis dan ditampilkan sekali" />
+            <span class="adm-hint">Admin wajib mengganti kata sandi ini saat pertama kali masuk.</span></div>
         </div>
         <p v-if="formErr" class="banner bad" role="alert" style="margin-top: 14px">{{ formErr }}</p>
         <div class="adm-modal-actions"><button type="button" class="btn" @click="form = null">Batal</button><button class="btn btn-primary" :disabled="busy">{{ busy ? "Membuat…" : "Buat rumah sakit" }}</button></div>

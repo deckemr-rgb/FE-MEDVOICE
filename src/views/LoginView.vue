@@ -2,13 +2,16 @@
 import { onMounted, ref } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { Eye, EyeOff, Lock, Mail, Mic, FileText, ShieldCheck, Server } from "lucide-vue-next";
-import { ApiError, errText, homePath, login } from "../api.js";
+import { ApiError, errText, homePath, login, mustChangePassword, requestPasswordReset } from "../api.js";
 import Logo from "../components/Logo.vue";
 import heroLogo from "../assets/logo-hero.png";   // versi untuk latar gelap (teks putih)
 
 const router = useRouter(), route = useRoute();
 const REM = "mv.login";
-const user = ref(""), pass = ref(""), remember = ref(true), show = ref(false), busy = ref(false), err = ref(""), hint = ref(false);
+const user = ref(""), pass = ref(""), remember = ref(true), show = ref(false), busy = ref(false), err = ref("");
+// Lupa kata sandi: permintaan dititipkan ke admin RS (tanpa tautan/token); admin memverifikasi lalu memberi kata sandi sementara.
+const forgot = ref(false), forgotBusy = ref(false), forgotMsg = ref(""), forgotErr = ref("");
+const changed = route.query.changed === "1";
 
 onMounted(() => {
   try { const s = JSON.parse(localStorage.getItem(REM) || "{}"); user.value = s.user || ""; } catch { /* abaikan */ }
@@ -20,10 +23,22 @@ async function submit() {
     await login(user.value.trim(), pass.value);
     pass.value = "";
     try { remember.value ? localStorage.setItem(REM, JSON.stringify({ user: user.value.trim() })) : localStorage.removeItem(REM); } catch { /* mode privat */ }
+    if (mustChangePassword()) return router.replace("/ganti-sandi");
     router.replace(typeof route.query.next === "string" && route.query.next.startsWith("/") ? route.query.next : homePath());
   } catch (e) {
     err.value = e instanceof ApiError && e.status === 401 ? "Email/NIP atau kata sandi salah." : e instanceof ApiError ? errText(e) : "Tidak dapat terhubung ke server.";
   } finally { busy.value = false; }
+}
+
+async function sendForgot() {
+  forgotErr.value = forgotMsg.value = "";
+  const u = user.value.trim();
+  if (!u) { forgotErr.value = "Isi dulu email atau NIP Anda di atas."; return; }
+  forgotBusy.value = true;
+  try {
+    await requestPasswordReset(u);
+    forgotMsg.value = "Permintaan diterima. Hubungi admin rumah sakit Anda untuk verifikasi; admin akan memberikan kata sandi sementara.";
+  } catch (e) { forgotErr.value = e instanceof ApiError ? errText(e) : "Tidak dapat terhubung ke server."; } finally { forgotBusy.value = false; }
 }
 </script>
 
@@ -59,15 +74,21 @@ async function submit() {
           <div class="in"><Mail :size="16" /><input id="lu" v-model="user" class="input" required autocomplete="username" placeholder="anisa.putri@rsmedika.co.id" /></div>
         </div>
         <div class="field">
-          <div class="lrow"><label for="lp">Kata sandi</label><a href="#" class="forgot" @click.prevent="hint = !hint">Lupa kata sandi?</a></div>
+          <div class="lrow"><label for="lp">Kata sandi</label><a href="#" class="forgot" :aria-expanded="forgot" @click.prevent="forgot = !forgot">Lupa kata sandi?</a></div>
           <div class="in">
             <Lock :size="16" />
             <input id="lp" v-model="pass" class="input" :type="show ? 'text' : 'password'" required autocomplete="current-password" />
             <button type="button" class="eye" :aria-label="show ? 'Sembunyikan' : 'Tampilkan'" @click="show = !show"><component :is="show ? EyeOff : Eye" :size="18" /></button>
           </div>
-          <p v-if="hint" class="caption">Hubungi admin rumah sakit untuk mengatur ulang kata sandi.</p>
+        </div>
+        <div v-if="forgot" class="forgotbox" role="region" aria-label="Lupa kata sandi">
+          <p class="caption">Kirim permintaan atur ulang untuk akun di kolom <b>Email atau NIP</b>. Admin rumah sakit akan memverifikasi identitas Anda lalu memberikan kata sandi sementara. Tidak ada tautan yang dikirim lewat email.</p>
+          <p v-if="forgotMsg" class="banner info" role="status">{{ forgotMsg }}</p>
+          <p v-if="forgotErr" class="banner bad" role="alert">{{ forgotErr }}</p>
+          <button v-if="!forgotMsg" type="button" class="btn btn-block" :disabled="forgotBusy" @click="sendForgot">{{ forgotBusy ? "Mengirim…" : "Kirim permintaan ke admin" }}</button>
         </div>
         <label class="check"><input v-model="remember" type="checkbox" /><span class="muted">Ingat perangkat ini</span></label>
+        <p v-if="changed && !err" class="banner info" role="status">Kata sandi berhasil diganti. Silakan masuk dengan kata sandi baru.</p>
         <p v-if="err" class="banner bad" role="alert">{{ err }}</p>
         <button class="btn btn-primary btn-lg btn-block" :disabled="busy">{{ busy ? "Memeriksa…" : "Masuk" }}</button>
         <div class="or"><span>atau</span></div>
@@ -116,6 +137,7 @@ async function submit() {
 .in > svg:first-child { position: absolute; left: 12px; color: var(--muted); pointer-events: none; }
 .in .input { padding-left: 38px; }
 .eye { position: absolute; right: 6px; width: 36px; height: 36px; display: grid; place-items: center; border: 0; background: none; color: var(--muted); }
+.forgotbox { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); margin-top: -6px; }
 .lrow { display: flex; justify-content: space-between; align-items: baseline; } .forgot { font-size: 13px; font-weight: 600; color: var(--purple-600); }
 .or { display: flex; align-items: center; gap: 12px; color: var(--subtle); font-size: 12px; } .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 @media (max-width: 960px) { .login { grid-template-columns: 1fr; } .hero { display: none; } }

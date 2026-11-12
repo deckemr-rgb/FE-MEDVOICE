@@ -1,9 +1,14 @@
 <script setup>
 import { useRouter } from "vue-router";
-import { logout, setUnauthorizedHandler } from "./api.js";
+import { logout, setMustChangeHandler, setUnauthorizedHandler } from "./api.js";
 
 const router = useRouter();
-setUnauthorizedHandler(() => { logout(); router.replace({ path: "/login", query: { next: router.currentRoute.value.fullPath } }); });
+setUnauthorizedHandler(() => {
+  logout();
+  const cur = router.currentRoute.value;
+  if (cur.path !== "/login") router.replace({ path: "/login", query: cur.path === "/ganti-sandi" ? {} : { next: cur.fullPath } });
+});
+setMustChangeHandler(() => { if (router.currentRoute.value.path !== "/ganti-sandi") router.replace("/ganti-sandi"); });
 </script>
 
 <template><router-view /></template>

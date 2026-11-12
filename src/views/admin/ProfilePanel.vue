@@ -1,9 +1,11 @@
 <script setup>
 import { computed, onMounted, ref } from "vue";
+import { useRouter } from "vue-router";
 import { Eye, EyeOff, Lock } from "lucide-vue-next";
-import { api, auth, errText } from "../../api.js";
+import { api, auth, errText, logout } from "../../api.js";
 import { dateShort, initials } from "../../format.js";
 
+const router = useRouter();
 const me = computed(() => auth.me || {});
 const cur = ref(""), next = ref(""), again = ref(""), show = ref(false), busy = ref(false), err = ref(""), ok = ref(false);
 
@@ -18,6 +20,8 @@ async function save() {
   try {
     await api("/me/password", { method: "POST", json: { current_password: cur.value, new_password: next.value } });
     cur.value = next.value = again.value = ""; ok.value = true;
+    // Server mematikan semua sesi login akun ini (termasuk yang ini): masuk lagi dengan kata sandi baru.
+    logout(); router.replace({ path: "/login", query: { changed: "1" } });
   } catch (e) { err.value = errText(e); } finally { busy.value = false; }
 }
 </script>
@@ -42,7 +46,7 @@ async function save() {
     </section>
 
     <form class="card adm-card" @submit.prevent="save">
-      <div class="adm-head"><div><h2 class="h2">Ganti kata sandi</h2><p>Minimal 10 karakter. Anda tetap masuk di perangkat ini setelah mengganti.</p></div></div>
+      <div class="adm-head"><div><h2 class="h2">Ganti kata sandi</h2><p>Minimal 10 karakter. Setelah diganti, Anda keluar dari semua perangkat dan masuk lagi dengan kata sandi baru.</p></div></div>
       <div class="adm-form">
         <div class="field adm-full"><label for="pw0">Kata sandi saat ini</label>
           <input id="pw0" v-model="cur" class="input" :type="show ? 'text' : 'password'" autocomplete="current-password" required /></div>

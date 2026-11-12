@@ -4,18 +4,19 @@
 //   /platform/hospitals/{id}/users        superadmin -> pengguna RS mana pun
 // Pilihan peran datang dari server (data.roles), jadi UI tak pernah menawarkan peran yang akan ditolak.
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { KeyRound, MoreHorizontal, Pencil, Plus, Power, Search } from "lucide-vue-next";
+import { KeyRound, LockOpen, MoreHorizontal, Pencil, Plus, Power, Search } from "lucide-vue-next";
 import { ROLE_LABEL, api, errText } from "../../api.js";
 import { dateShort, initials } from "../../format.js";
 import Modal from "../../components/Modal.vue";
 import SecretModal from "../../components/SecretModal.vue";
+import ResetRequests from "./ResetRequests.vue";
 
 const props = defineProps({ base: { type: String, default: "/admin/users" }, heading: { type: String, default: "Pengguna" } });
 const emit = defineEmits(["loaded"]);
 
 const data = ref(null), q = ref(""), err = ref(""), notice = ref(""), loading = ref(false), menu = ref(null);
 const form = ref(null), busy = ref(false), formErr = ref("");
-const secret = ref(null), confirm = ref(null);
+const secret = ref(null), confirm = ref(null), requests = ref(null);
 const roles = computed(() => data.value?.roles || ["dokter", "admin"]);
 const EMPTY = { id: null, display_name: "", email: "", nip: "", simrs_user_id: "", role: "", title: "", password: "" };
 
@@ -39,7 +40,7 @@ onUnmounted(() => { document.removeEventListener("click", closeMenu); window.rem
 // Menu aksi digambar di luar tabel (position: fixed) agar tidak terpotong wadah tabel yang bisa digulir.
 function openMenu(u, e) {
   if (menu.value?.u.id === u.id) { menu.value = null; return; }
-  const r = e.currentTarget.getBoundingClientRect(), w = 230, h = u.is_self ? 60 : 170;
+  const r = e.currentTarget.getBoundingClientRect(), w = 230, h = u.is_self ? 60 : u.locked_until ? 210 : 170;
   menu.value = { u, left: Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)),
     top: r.bottom + h > window.innerHeight - 8 ? Math.max(8, r.top - h - 4) : r.bottom + 4 };
 }
@@ -85,6 +86,10 @@ async function doConfirm() {
     if (kind === "reset") {
       const r = await api(`${props.base}/${u.id}/reset-password`, { method: "POST", json: {} });
       confirm.value = null; secret.value = { title: "Kata sandi diatur ulang", who: u.display_name, login: u.email || u.nip || u.username, pw: r.temporary_password };
+      requests.value?.load();                              // reset langsung menuntaskan permintaan "lupa kata sandi" yang tertunda
+    } else if (kind === "unlock") {
+      await api(`${props.base}/${u.id}/unlock`, { method: "POST" });
+      confirm.value = null; notice.value = `Kunci akun ${u.display_name} dibuka; kata sandinya tidak berubah.`;
     } else {
       await api(`${props.base}/${u.id}`, { method: "PUT", json: { active: kind === "enable" } });
       confirm.value = null; notice.value = kind === "enable" ? `${u.display_name} diaktifkan kembali.` : `${u.display_name} dinonaktifkan; tidak bisa login lagi.`;
@@ -99,6 +104,8 @@ async function doConfirm() {
     <p v-if="err" class="banner bad" role="alert">{{ err }}</p>
     <p v-if="notice" class="adm-ok" role="status">{{ notice }}</p>
 
+    <ResetRequests ref="requests" :base="base" @changed="load" />
+
     <section class="card adm-box">
       <header class="adm-cardhead">
         <h2>{{ heading }}</h2><span class="adm-count">{{ data?.total ?? 0 }}</span>
@@ -110,7 +117,7 @@ async function doConfirm() {
       </header>
       <div class="adm-scroll">
         <table class="adm-table adm-fig">
-          <thead><tr><th>NAMA</th><th style="width: 120px">PERAN</th><th style="width: 150px">JABATAN</th><th style="width: 130px">STATUS</th><th style="width: 56px" /></tr></thead>
+          <thead><tr><th>NAMA</th><th style="width: 120px">PERAN</th><th style="width: 150px">JABATAN</th><th style="width: 170px">STATUS</th><th style="width: 56px" /></tr></thead>
           <tbody>
             <tr v-for="u in items" :key="u.id" :class="{ 'adm-off': !u.active }">
               <td><div class="adm-who"><span class="avatar" style="width: 30px; height: 30px">{{ initials(u.display_name) }}</span>
@@ -118,7 +125,11 @@ async function doConfirm() {
                   <div class="adm-sub">{{ u.email || u.nip || "@" + u.username }}</div></div></div></td>
               <td class="adm-cell">{{ label(u.role) }}</td>
               <td class="adm-cell">{{ u.title || "—" }}</td>
-              <td><span class="adm-badge" :class="u.active ? 'ok' : ''">{{ u.active ? "Aktif" : "Nonaktif" }}</span></td>
+              <td><div class="adm-stat">
+                <span class="adm-badge" :class="u.active ? 'ok' : ''">{{ u.active ? "Aktif" : "Nonaktif" }}</span>
+                <span v-if="u.locked_until" class="adm-badge bad" :title="'Terkunci sampai ' + dateShort(u.locked_until) + ' karena gagal login berulang'">Terkunci</span>
+                <span v-if="u.must_change_password" class="adm-badge warn" title="Masih memakai kata sandi sementara dari admin">Sandi sementara</span>
+              </div></td>
               <td class="adm-act" @click.stop>
                 <button class="adm-ib" :aria-label="'Aksi untuk ' + u.display_name" aria-haspopup="menu" :aria-expanded="menu?.u.id === u.id" @click.stop="openMenu(u, $event)"><MoreHorizontal :size="18" /></button>
               </td>
@@ -133,13 +144,15 @@ async function doConfirm() {
       <div v-if="menu" class="adm-menu card" role="menu" :style="{ top: menu.top + 'px', left: menu.left + 'px' }" @click.stop>
         <button role="menuitem" @click="openEdit(menu.u)"><Pencil :size="14" />Ubah data</button>
         <template v-if="!menu.u.is_self">
+          <button v-if="menu.u.locked_until" role="menuitem" @click="ask(menu.u, 'unlock')"><LockOpen :size="14" />Buka kunci akun</button>
           <button role="menuitem" @click="ask(menu.u, 'reset')"><KeyRound :size="14" />Atur ulang kata sandi</button>
           <button v-if="menu.u.active" role="menuitem" class="adm-danger" @click="ask(menu.u, 'disable')"><Power :size="14" />Nonaktifkan akun</button>
           <button v-else role="menuitem" @click="ask(menu.u, 'enable')"><Power :size="14" />Aktifkan kembali</button>
         </template>
       </div>
     </Teleport>
-    <p class="adm-hint">Pengguna masuk dengan email atau NIP. Akun yang dinonaktifkan tidak bisa login, tetapi riwayat sesinya tetap tersimpan.</p>
+    <p class="adm-hint">Pengguna masuk dengan email atau NIP. Akun yang dinonaktifkan tidak bisa login, tetapi riwayat sesinya tetap tersimpan.
+      Akun terkunci otomatis setelah gagal login berulang dan terbuka sendiri setelah beberapa menit, atau bisa dibuka dari menu aksi.</p>
 
     <!-- Tambah / ubah -->
     <Modal v-if="form" :width="600" :label="form.id ? 'Ubah pengguna' : 'Tambah pengguna'" @close="form = null">
@@ -159,7 +172,7 @@ async function doConfirm() {
             <span class="adm-hint">Teks bebas yang tampil di tabel dan di bawah nama pengguna. Tidak memengaruhi hak akses.</span></div>
           <div v-if="!form.id" class="field adm-full"><label for="u-p">Kata sandi awal (opsional)</label>
             <input id="u-p" v-model="form.password" class="input" type="text" autocomplete="off" placeholder="Kosong = dibuatkan otomatis dan ditampilkan sekali" />
-            <span class="adm-hint">Minimal 10 karakter bila diisi sendiri.</span></div>
+            <span class="adm-hint">Minimal 10 karakter bila diisi sendiri. Pengguna wajib menggantinya saat pertama kali masuk.</span></div>
         </div>
         <p v-if="formErr" class="banner bad" role="alert" style="margin-top: 14px">{{ formErr }}</p>
         <div class="adm-modal-actions">
@@ -171,9 +184,10 @@ async function doConfirm() {
 
     <!-- Konfirmasi -->
     <Modal v-if="confirm" :width="460" label="Konfirmasi" @close="confirm = null">
-      <h2 class="adm-modal-h">{{ { reset: "Atur ulang kata sandi?", disable: "Nonaktifkan akun?", enable: "Aktifkan kembali akun?" }[confirm.kind] }}</h2>
+      <h2 class="adm-modal-h">{{ { reset: "Atur ulang kata sandi?", unlock: "Buka kunci akun?", disable: "Nonaktifkan akun?", enable: "Aktifkan kembali akun?" }[confirm.kind] }}</h2>
       <p class="muted">
-        <template v-if="confirm.kind === 'reset'">Kata sandi <b>{{ confirm.u.display_name }}</b> diganti dengan kata sandi sementara yang ditampilkan sekali. Kata sandi lama tidak berlaku lagi.</template>
+        <template v-if="confirm.kind === 'reset'">Kata sandi <b>{{ confirm.u.display_name }}</b> diganti dengan kata sandi sementara yang ditampilkan sekali. Kata sandi lama tidak berlaku lagi, semua sesi login akun ini berakhir, dan pemilik akun wajib membuat kata sandi baru saat masuk.</template>
+        <template v-else-if="confirm.kind === 'unlock'"><b>{{ confirm.u.display_name }}</b> terkunci karena gagal login berulang. Setelah dibuka, ia bisa mencoba masuk lagi dengan kata sandi yang sama. Bila ia lupa kata sandinya, pakai <b>Atur ulang kata sandi</b>.</template>
         <template v-else-if="confirm.kind === 'disable'"><b>{{ confirm.u.display_name }}</b> tidak akan bisa login. Sesi yang sudah ada dan riwayatnya tetap tersimpan.</template>
         <template v-else><b>{{ confirm.u.display_name }}</b> bisa login lagi dengan kata sandi yang sama seperti sebelumnya.</template>
       </p>

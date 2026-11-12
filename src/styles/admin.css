@@ -84,6 +84,7 @@
 .adm-badge.ok { background: var(--success-bg); color: var(--success); }
 .adm-badge.warn { background: var(--warning-bg); color: var(--warning); }
 .adm-badge.bad { background: var(--danger-bg); color: var(--danger); }
+.adm-stat { display: flex; flex-wrap: wrap; gap: 4px; }
 
 .adm-wrap.adm-wide { max-width: none; }
 .adm-table.adm-fig { min-width: 560px; }

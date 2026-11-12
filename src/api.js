@@ -10,6 +10,9 @@ export class ApiError extends Error {
 
 let onUnauthorized = () => {};
 export const setUnauthorizedHandler = (fn) => { onUnauthorized = fn; };
+// Kata sandi sementara belum diganti: server menolak semua fitur selain profil, ganti kata sandi, dan logout.
+let onMustChange = () => {};
+export const setMustChangeHandler = (fn) => { onMustChange = fn; };
 
 export async function api(path, { method = "GET", json, body, signal } = {}) {
   const headers = {};
@@ -20,6 +23,7 @@ export async function api(path, { method = "GET", json, body, signal } = {}) {
   try { data = await r.json(); } catch { /* badan kosong */ }
   if (!r.ok) {
     if (r.status === 401 && auth.token) onUnauthorized();
+    if (r.status === 403 && data?.error?.code === "AUTH_PASSWORD_CHANGE_REQUIRED" && auth.me) { auth.me.must_change_password = true; onMustChange(); }
     // Backend (medvoice-server) membalas { error: { code, message } }; bentuk lama { detail } tetap diterima.
     const e = data && data.error && typeof data.error === "object" ? data.error : null;
     const detail = e ? e.message : data && typeof data.detail === "string" ? data.detail : r.statusText;
@@ -51,16 +55,30 @@ export async function login(username, password) {
   auth.me = await api("/me");
 }
 
+// Kata sandi sementara (dari admin/reset) wajib diganti dulu; router menahan pengguna di halaman ganti kata sandi.
+export const mustChangePassword = () => !!auth.me?.must_change_password;
 export const isAdmin = () => auth.me?.role === "admin";
 export const isSuperadmin = () => auth.me?.role === "superadmin";
 export const canAdmin = () => isAdmin() || isSuperadmin();                         // melihat bagian ADMIN RS
 export const homePath = () => (isSuperadmin() ? "/admin/pengguna" : "/queue");
 export const ROLE_LABEL = { dokter: "Dokter", admin: "Admin RS", superadmin: "Superadmin" };
 
+// logout: bersihkan sesi di tab ini saja (dipakai saat server sudah menolak token).
 export function logout() { auth.token = null; auth.me = null; store(null); }
+// signOut: cabut token di server dulu supaya tidak bisa dipakai lagi, baru bersihkan sesi lokal. Gagal jaringan tidak menahan keluar.
+export async function signOut() {
+  const t = auth.token;
+  logout();
+  if (!t) return;
+  try { await fetch("/v1/auth/logout", { method: "POST", headers: { Authorization: "Bearer " + t } }); } catch { /* token tetap kedaluwarsa sendiri */ }
+}
+// Lupa kata sandi: server selalu menjawab sukses (tidak membocorkan apakah akun ada); admin RS yang memutuskan.
+export const requestPasswordReset = (username) => api("/auth/password-reset-requests", { method: "POST", json: { username } });
 
 const ERR = {
   invalid_credentials: "Akun atau kata sandi salah.", rate_limited: "Terlalu banyak percobaan. Coba lagi sebentar lagi.",
+  account_locked: "Akun terkunci sementara karena terlalu banyak percobaan masuk yang gagal. Coba lagi nanti atau hubungi admin.",
+  password_change_required: "Kata sandi sementara harus diganti terlebih dahulu.",
   consent_required: "Persetujuan pasien wajib sebelum merekam.", session_not_recording: "Sesi ini sudah tidak merekam.",
   session_not_editable: "Sesi sudah disetujui dan tidak bisa diedit.", flagged_not_acknowledged: "Ada kalimat bertanda; centang konfirmasi peninjauan.",
   soap_kosong: "SOAP masih kosong.", simrs_submit_failed: "SIMRS menolak/tidak merespons. Coba kirim ulang.",
