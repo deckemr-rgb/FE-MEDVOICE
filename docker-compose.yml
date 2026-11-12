@@ -1,6 +1,6 @@
 # FRONTEND MedVoice: jalankan dari folder ini (cd frontend): docker compose up -d --build.
 # Container nginx melayani UI di /ui/ dan mem-proxy /v1 (HTTP + WebSocket) ke engine API (API_UPSTREAM di .env),
-# sehingga browser hanya melihat satu origin (tanpa CORS). Backend di-deploy terpisah (../backend).
+# sehingga browser hanya melihat satu origin (tanpa CORS). Backend Go di-deploy terpisah (../medvoice-server).
 name: medvoice-web
 
 services:
@@ -8,7 +8,7 @@ services:
     build: .
     env_file: .env
     environment:
-      API_UPSTREAM: ${API_UPSTREAM:-http://host.docker.internal:8000}
+      API_UPSTREAM: ${API_UPSTREAM:-http://app:8080}
       FRAME_ANCESTORS: ${FRAME_ANCESTORS:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"     # Linux: agar host.docker.internal (API di host yang sama) bisa dicapai

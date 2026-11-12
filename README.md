@@ -6,7 +6,7 @@ Antarmuka web MedVoice (Vue 3 + Vite). UI dilayani di path `/ui/`, dan semua req
 
 - Node.js 22 atau lebih baru (untuk mode development)
 - Docker dan Docker Compose (untuk mode deploy)
-- Engine API MedVoice (backend) sudah berjalan, default di `http://localhost:8000`
+- Backend Go MedVoice (`../medvoice-server`) sudah berjalan, default di `http://localhost:8090`
 
 ## 1. Konfigurasi `.env`
 
@@ -18,37 +18,38 @@ copy .env.example .env
 
 | Variabel | Dipakai oleh | Keterangan |
 |---|---|---|
-| `API_UPSTREAM` | Docker (nginx) | Alamat engine API, mis. `http://host.docker.internal:8000` jika backend di host yang sama |
+| `API_UPSTREAM` | Docker (nginx) | Alamat backend Go. `http://app:8080` bila backend jalan di Docker di host yang sama (container ikut network-nya); server lain: `http://IP:8090` |
 | `FRAME_ANCESTORS` | Docker (nginx) | Origin web RS yang boleh menyematkan widget, dipisah spasi. Kosong = hanya origin sendiri |
 | `WEB_PORT` | Docker | Port UI di host (hanya 127.0.0.1), default `8080` |
-| `DEV_PORT` | `npm run dev` | Port Vite dev server, default `5173` |
-| `DEV_API_UPSTREAM` | `npm run dev` | Alamat engine API yang diproksi di `/v1`, default `http://localhost:8000` |
+| `DEV_PORT` | `make dev` | Port Vite dev server, default `5173` |
+| `DEV_API_UPSTREAM` | `make dev` | Alamat backend Go yang diproksi di `/v1`, default `http://localhost:8090` |
 
 Tidak ada variabel yang masuk ke bundel JS. File `.env` tidak ikut di-commit.
 
-## 2. Menjalankan mode development
+## 2. Perintah (make)
+
+Semua perintah lewat `make`, sama seperti repo lain. `make help` menampilkan daftar lengkap.
 
 ```powershell
-npm install
-npm run dev
+make serve      # tanpa Docker: npm ci + Vite hot reload  -> http://localhost:5173/ui/
+make dev        # sama, tanpa npm ci (dependensi sudah terpasang)
+make up         # build produksi + nginx di container      -> http://localhost:8080/ui/
+make down       # hentikan container
+make logs       # ikuti log nginx
+make build      # build produksi ke dist/
+make preview    # pratinjau hasil build di host
+make test       # unit test (src/live/*.test.js)
 ```
 
-Buka `http://localhost:5173/ui/`. Request ke `/v1` otomatis diproksi ke `DEV_API_UPSTREAM`, jadi backend harus sudah aktif.
-
-Perintah lain:
-
-```powershell
-npm run build     # build produksi ke folder dist/
-npm run preview   # preview hasil build secara lokal
-npm test          # jalankan unit test (src/live/*.test.js)
-```
+Port `DEV_PORT`/`WEB_PORT` dan target proxy `DEV_API_UPSTREAM`/`API_UPSTREAM` dibaca dari `.env`.
+Backend Go harus sudah aktif karena semua request `/v1` diproksi ke sana.
 
 ## 3. Menjalankan dengan Docker (deploy)
 
 Dari folder ini:
 
 ```powershell
-docker compose up -d --build
+make up
 ```
 
 Container nginx akan:
@@ -59,15 +60,9 @@ Container nginx akan:
 
 Port hanya dibuka di `127.0.0.1`. Untuk akses dari luar, letakkan di belakang reverse proxy dengan TLS.
 
-Perintah berguna:
+Perintah berguna: `make logs` (log), `make down` (hentikan), `make up` (rebuild setelah ada perubahan kode).
 
-```powershell
-docker compose logs -f web      # lihat log
-docker compose down             # hentikan
-docker compose up -d --build    # rebuild setelah ada perubahan kode
-```
-
-Jika backend berada di server lain, isi `API_UPSTREAM` dengan alamatnya, mis. `http://10.0.0.5:8000`.
+Jika backend berada di server lain, isi `API_UPSTREAM` dengan alamatnya, mis. `http://10.0.0.5:8090`.
 
 ## Struktur folder
 
@@ -78,7 +73,6 @@ src/
   live/        logika transkrip langsung (WebSocket, audio) beserta unit test
   styles/      stylesheet global
   views/       halaman aplikasi (termasuk views/admin)
-legacy/        widget lama (vanilla JS) dan demo penyematan
 public/        file statis yang disalin apa adanya ke dist/
 nginx.conf.template  konfigurasi nginx untuk container
 ```
@@ -86,6 +80,6 @@ nginx.conf.template  konfigurasi nginx untuk container
 ## Troubleshooting
 
 - **UI tampil tapi API gagal**: pastikan backend berjalan dan `DEV_API_UPSTREAM` atau `API_UPSTREAM` menunjuk ke alamat yang benar.
-- **Port bentrok**: ubah `DEV_PORT` atau `WEB_PORT` di `.env`, lalu jalankan ulang.
+- **Port bentrok**: ubah `DEV_PORT` atau `WEB_PORT` di `.env`, lalu `make dev` / `make up` lagi.
 - **Docker di Linux tidak bisa mencapai backend di host**: `docker-compose.yml` sudah memetakan `host.docker.internal` ke host-gateway. Pastikan backend mendengarkan di `0.0.0.0`, bukan hanya `127.0.0.1`.
 - **Widget tidak bisa di-embed di web RS**: tambahkan origin web RS ke `FRAME_ANCESTORS`, lalu rebuild container.
