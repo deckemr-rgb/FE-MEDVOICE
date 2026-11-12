@@ -4,7 +4,7 @@
 // tetapi tidak menyetujui SOAP, atau auditor yang hanya membaca log audit. Satu pengguna satu peran.
 import { computed, onMounted, ref } from "vue";
 import { Lock, Pencil, Plus, ShieldCheck, Trash2 } from "lucide-vue-next";
-import { api, can, errText } from "../../api.js";
+import { PERM_LABEL, api, auth, can, errText } from "../../api.js";
 import Modal from "../../components/Modal.vue";
 
 const CLINICAL = ["queue:view", "session:record", "session:read", "soap:edit", "soap:approve", "soap:submit"];
@@ -19,13 +19,15 @@ async function load() {
 }
 onMounted(load);
 
-const permLabel = computed(() => Object.fromEntries(perms.value.map((p) => [p.code, p.label])));
+const permLabel = computed(() => ({ ...PERM_LABEL, ...Object.fromEntries(perms.value.map((p) => [p.code, p.label])) }));
+// Pengelola platform tanpa konteks RS hanya melihat peran platform (terkunci); peran RS dikelola setelah memilih RS di sidebar.
+const platformOnly = computed(() => can("hospital:manage") && !auth.hospital);
 const groups = computed(() => [
   ["Kerja klinis", perms.value.filter((p) => CLINICAL.includes(p.code))],
   ["Administrasi rumah sakit", perms.value.filter((p) => !CLINICAL.includes(p.code))],
 ]);
 // Izin administratif hanya bisa diberikan oleh orang yang memegangnya sendiri (server menolak dengan ROLE_ESCALATION).
-const grantable = (code) => CLINICAL.includes(code) || can(code);
+const grantable = (code) => CLINICAL.includes(code) || can(code) || can("hospital:manage");
 
 function openNew() { formErr.value = ""; form.value = { code: null, label: "", description: "", permissions: ["queue:view", "session:record", "session:read"] }; }
 function openEdit(r) { formErr.value = ""; form.value = { code: r.code, label: r.label, description: r.description || "", permissions: [...r.permissions] }; }
@@ -54,6 +56,7 @@ async function remove() {
   <div class="adm-wrap adm-wide">
     <p v-if="err" class="banner bad" role="alert">{{ err }}</p>
     <p v-if="notice" class="adm-ok" role="status">{{ notice }}</p>
+    <p v-if="platformOnly" class="banner info"><span>Ini peran untuk akun platform. Untuk melihat atau mengatur peran sebuah rumah sakit, pilih rumah sakitnya di <b>Bekerja di</b> pada sidebar.</span></p>
 
     <section class="card adm-box">
       <header class="adm-cardhead">

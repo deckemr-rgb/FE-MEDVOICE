@@ -31,7 +31,7 @@ const clock = (t) => t.toLocaleTimeString("id-ID", { hour12: false }).replace(/\
         <button class="btn adm-btn-sm" :class="{ 'adm-spacer': !at }" :disabled="loading" @click="load"><RefreshCw :size="14" />{{ loading ? "Memeriksa…" : "Periksa lagi" }}</button>
       </header>
       <div v-if="d" class="sys-body">
-        <p v-if="!d.ai.reachable" class="banner">Server tidak dapat menghubungi ai-backend di <b class="adm-mono">{{ d.ai_backend_url }}</b>. Rekaman tetap bisa diunggah, tetapi transkripsi dan penyusunan SOAP gagal sampai layanan ini hidup.</p>
+        <p v-if="!d.ai.reachable" class="banner"><span>Server tidak dapat menghubungi ai-backend di <b class="adm-mono">{{ d.ai_backend_url }}</b>. Rekaman tetap bisa diunggah, tetapi transkripsi dan penyusunan SOAP gagal sampai layanan ini hidup.</span></p>
         <dl class="adm-kv">
           <dt>Alamat ai-backend</dt><dd class="adm-mono">{{ d.ai_backend_url }}</dd>
         </dl>

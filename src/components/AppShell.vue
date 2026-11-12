@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { Activity, Bell, CalendarDays, Moon, Sun, ChevronRight, History, LayoutGrid, LogOut, Menu, Mic, ScrollText, Search, ShieldCheck, SlidersHorizontal, Stethoscope, UserRound, Users, Link2 } from "lucide-vue-next";
-import { ROLE_LABEL, adminPages, api, auth, can, canAdmin, isSuperadmin, signOut } from "../api.js";
+import { ROLE_LABEL, adminPages, api, auth, can, canAdmin, homePath, isSuperadmin, setHospital, signOut } from "../api.js";
 import { app } from "../store.js";
 import { initials } from "../format.js";
 import { theme, toggleTheme } from "../theme.js";
@@ -30,6 +30,23 @@ const nav = computed(() => [
 const ICON = { pengguna: Users, peran: ShieldCheck, antrean: CalendarDays, integrasi: Link2, pengaturan: SlidersHorizontal, audit: ScrollText, sistem: Activity };
 const admin = computed(() => adminPages().map((x) => ({ to: "/admin/" + x.page, icon: ICON[x.page], label: x.label, on: route.path === "/admin/" + x.page })));
 
+// Pengelola platform: pilih rumah sakit sebagai konteks kerja. Di dalam RS ia bisa melakukan semua yang bisa dilakukan
+// pengelola RS itu (pengguna, peran, antrean, integrasi, pengaturan, audit); "Platform" = kembali mengelola platform.
+const hospitals = ref([]), ctxErr = ref("");
+async function loadHospitals() {
+  if (!isSuperadmin() || props.bare) return;
+  try { hospitals.value = (await api("/platform/hospitals")).items; } catch { /* daftar RS tidak wajib untuk halaman ini */ }
+}
+async function switchHospital(e) {
+  ctxErr.value = "";
+  try {
+    await setHospital(e.target.value || null);
+    Object.assign(app, { activeSessionId: null, unit: "", notif: [], notifAt: 0 });
+    await router.replace(auth.hospital ? "/admin/pengguna" : homePath());
+    loadNotif();
+  } catch { ctxErr.value = "Tidak bisa berpindah rumah sakit."; e.target.value = auth.hospital || ""; }
+}
+
 // Unit di sidebar: dari antrean dokter hari ini (database); kosong = kotaknya tidak ditampilkan.
 const unitName = computed(() => props.unit || app.unit);
 
@@ -52,7 +69,7 @@ async function loadNotif() {
   }
   app.notif = out;
 }
-onMounted(loadNotif);
+onMounted(() => { loadNotif(); loadHospitals(); });
 
 function submit() {
   if (route.path === "/queue") return;                       // antrean menyaring langsung
@@ -67,13 +84,21 @@ async function out() { await signOut(); Object.assign(app, { activeSessionId: nu
     <div v-if="app.navOpen" class="scrim" @click="app.navOpen = false" />
     <aside class="side no-print" :class="{ open: app.navOpen }">
       <div class="brand"><Logo dark /></div>
+      <label v-if="isSuperadmin() && !bare" class="ctx">
+        <span class="cap">Bekerja di</span>
+        <select :value="auth.hospital || ''" aria-label="Pilih rumah sakit sebagai konteks kerja" @change="switchHospital">
+          <option value="">Platform (semua rumah sakit)</option>
+          <option v-for="h in hospitals" :key="h.id" :value="h.id">{{ h.name }}{{ h.active ? "" : " (nonaktif)" }}</option>
+        </select>
+        <span v-if="ctxErr" class="cap" role="alert">{{ ctxErr }}</span>
+      </label>
       <div v-if="unitName" class="unit">
         <Stethoscope :size="18" class="unit-ic" />
         <div><div class="cap">Unit hari ini</div><div class="unit-name">{{ unitName }}</div></div>
       </div>
       <nav>
         <router-link v-for="n in nav" :key="n.label" :to="n.to" class="nav" :class="{ on: n.on }"><component :is="n.icon" :size="20" />{{ n.label }}</router-link>
-        <div v-if="canAdmin()" class="sect">{{ isSuperadmin() ? "PLATFORM" : "ADMIN RS" }}</div>
+        <div v-if="canAdmin()" class="sect">{{ auth.me?.acting_hospital ? auth.me.acting_hospital.toUpperCase() : isSuperadmin() ? "PLATFORM" : "ADMIN RS" }}</div>
         <router-link v-for="n in canAdmin() ? admin : []" :key="n.label" :to="n.to" class="nav" :class="{ on: n.on }"><component :is="n.icon" :size="20" />{{ n.label }}</router-link>
       </nav>
       <div class="me">
@@ -116,6 +141,8 @@ async function out() { await signOut(); Object.assign(app, { activeSessionId: nu
 .bare { height: 100%; }
 .side { background: #2a1a6b; color: #fff; border-right: 0; display: flex; flex-direction: column; padding: 16px; gap: 14px; min-height: 0; }
 .brand { padding: 4px 8px 4px; }
+.ctx { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid rgba(255, 255, 255, .16); border-radius: 10px; background: rgba(255, 255, 255, .05); }
+.ctx select { width: 100%; height: 32px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, .25); background: #3a2885; color: #fff; font-weight: 600; font-size: 13px; padding: 0 8px; }
 .unit { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
 .unit-ic { color: var(--purple-600); flex: none; }
 .cap { font-size: 11px; color: var(--subtle); line-height: 1.2; }

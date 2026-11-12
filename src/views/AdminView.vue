@@ -4,7 +4,7 @@
 // log audit, dan status sistem; peran buatan RS melihat halaman sesuai izinnya. Profil sendiri ada di menu "Profil Saya".
 import { computed } from "vue";
 import { useRoute } from "vue-router";
-import { adminPages, isSuperadmin } from "../api.js";
+import { adminPages, auth, isSuperadmin } from "../api.js";
 import AppShell from "../components/AppShell.vue";
 import AdminIntegration from "./admin/AdminIntegration.vue";
 import AdminRoles from "./admin/AdminRoles.vue";
@@ -23,7 +23,7 @@ const title = computed(() => pages.value.find((x) => x.page === page.value)?.lab
 </script>
 
 <template>
-  <AppShell :title="title" :crumb="isSuperadmin() ? 'Platform' : 'Admin RS'" :search="false">
+  <AppShell :title="title" :crumb="auth.me?.acting_hospital ? 'Platform › ' + auth.me.acting_hospital : isSuperadmin() ? 'Platform' : 'Admin RS'" :search="false">
     <template v-if="page === 'pengguna'">
       <SuperadminUsers v-if="isSuperadmin()" />
       <AdminUsers v-else />

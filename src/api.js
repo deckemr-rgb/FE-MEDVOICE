@@ -1,7 +1,8 @@
 // Tidak ada API key/rahasia di sini. Token login hanya di sessionStorage tab ini (lihat restoreSession).
 import { reactive } from "vue";
 
-export const auth = reactive({ token: null, me: null, embed: false });
+// hospital: ID rumah sakit yang sedang dijadikan konteks oleh pengelola platform (null = bekerja di platform).
+export const auth = reactive({ token: null, me: null, embed: false, hospital: null });
 
 export class ApiError extends Error {
   // code: kode error backend (mis. AUTH_INVALID_CREDENTIALS); detail: pesan backend (sudah bahasa Indonesia).
@@ -17,6 +18,8 @@ export const setMustChangeHandler = (fn) => { onMustChange = fn; };
 export async function api(path, { method = "GET", json, body, signal } = {}) {
   const headers = {};
   if (auth.token) headers.Authorization = "Bearer " + auth.token;
+  // Pengelola platform bekerja DI DALAM sebuah RS: server memperlakukan request sebagai pengelola penuh RS itu.
+  if (auth.token && auth.hospital) headers["X-MedVoice-Hospital"] = auth.hospital;
   if (json !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(json); }
   const r = await fetch("/v1" + path, { method, headers, body, signal });
   let data = null;
@@ -37,15 +40,28 @@ export async function api(path, { method = "GET", json, body, signal } = {}) {
 }
 
 // Token disimpan di sessionStorage (hanya tab ini, hilang saat tab ditutup) supaya muat ulang halaman tidak memaksa login ulang.
-const KEY = "medvoice.token";
+const KEY = "medvoice.token", HKEY = "medvoice.hospital";
 const store = (t) => { try { t ? sessionStorage.setItem(KEY, t) : sessionStorage.removeItem(KEY); } catch { /* penyimpanan diblokir */ } };
+const storeHospital = (h) => { try { h ? sessionStorage.setItem(HKEY, h) : sessionStorage.removeItem(HKEY); } catch { /* penyimpanan diblokir */ } };
+
+// setHospital: pengelola platform memilih rumah sakit sebagai konteks (null = kembali ke platform). Profil dimuat ulang
+// karena izin efektifnya berubah: di dalam RS ia memegang seluruh izin rumah sakit itu. Gagal = konteks dibatalkan.
+export async function setHospital(id) {
+  const prev = auth.hospital;
+  auth.hospital = id || null;
+  try { auth.me = await api("/me"); storeHospital(auth.hospital); }
+  catch (e) { auth.hospital = prev; throw e; }
+}
 
 export async function restoreSession() {
   let t = null;
   try { t = sessionStorage.getItem(KEY); } catch { /* diblokir */ }
   if (!t) return;
   auth.token = t;
+  try { auth.hospital = sessionStorage.getItem(HKEY) || null; } catch { /* diblokir */ }
   await ensureMe();
+  // Konteks RS tersimpan tetapi sudah tidak sah (RS dihapus, bukan lagi pengelola platform): kembali ke platform.
+  if (auth.token && !auth.me && auth.hospital) { auth.hospital = null; storeHospital(null); await ensureMe(); }
 }
 
 // ensureMe memuat profil bila belum ada. Hanya 401 (token ditolak) yang mengakhiri sesi; gangguan sementara
@@ -71,7 +87,7 @@ export const isSuperadmin = () => can("hospital:manage");                       
 // Halaman bagian admin yang boleh dibuka pengguna ini, urut tampil di menu. `page` = segmen /admin/<page>.
 export const adminPages = () => [
   { page: "pengguna", label: isSuperadmin() ? "Pengguna & Rumah Sakit" : "Pengguna", show: can("user:manage") || can("hospital:manage") },
-  { page: "peran", label: "Peran & Izin", show: can("role:manage") },
+  { page: "peran", label: "Peran & Izin", show: can("role:manage") || can("hospital:manage") },
   { page: "antrean", label: "Antrean & Unit", show: can("visit:manage") },
   { page: "integrasi", label: "Integrasi SIMRS", show: can("integration:manage") },
   { page: "pengaturan", label: "Pengaturan", show: can("settings:manage") },
@@ -91,7 +107,7 @@ export const PERM_LABEL = {
 export const ROLE_LABEL = { dokter: "Dokter", admin: "Admin RS", superadmin: "Superadmin" };
 
 // logout: bersihkan sesi di tab ini saja (dipakai saat server sudah menolak token).
-export function logout() { auth.token = null; auth.me = null; store(null); }
+export function logout() { auth.token = null; auth.me = null; auth.hospital = null; store(null); storeHospital(null); }
 // signOut: cabut token di server dulu supaya tidak bisa dipakai lagi, baru bersihkan sesi lokal. Gagal jaringan tidak menahan keluar.
 export async function signOut() {
   const t = auth.token;
@@ -105,6 +121,7 @@ export const requestPasswordReset = (username) => api("/auth/password-reset-requ
 const ERR = {
   invalid_credentials: "Akun atau kata sandi salah.", rate_limited: "Terlalu banyak percobaan. Coba lagi sebentar lagi.",
   forbidden: "Peran Anda tidak memiliki izin untuk aksi ini.",
+  hospital_context_forbidden: "Hanya pengelola platform yang dapat bekerja di rumah sakit lain.",
   role_escalation: "Anda tidak dapat memberikan izin administratif yang tidak Anda miliki.",
   account_locked: "Akun terkunci sementara karena terlalu banyak percobaan masuk yang gagal. Coba lagi nanti atau hubungi admin.",
   password_change_required: "Kata sandi sementara harus diganti terlebih dahulu.",
