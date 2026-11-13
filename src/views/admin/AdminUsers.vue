@@ -1,202 +1,298 @@
 <script setup>
-// Daftar & pengelolaan pengguna. `base` menentukan siapa yang dikelola:
-//   /admin/users                          admin RS -> pengguna RS-nya; superadmin -> akun platform
-//   /platform/hospitals/{id}/users        superadmin -> pengguna RS mana pun
-// Pilihan peran datang dari server (data.roles), jadi UI tak pernah menawarkan peran yang akan ditolak.
+// Manajemen pengguna. Tata letak dan alurnya mengikuti SIMRS: satu tabel dengan pencarian, filter role dan status, tombol
+// "Permintaan reset" berlencana, "Tambah pengguna", dan menu aksi per baris (ubah data, atur role, reset kata sandi,
+// buka kunci, nonaktifkan). `platform` = kelola akun platform (superadmin), bukan pengguna rumah sakit yang dipilih.
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { KeyRound, LockOpen, MoreHorizontal, Pencil, Plus, Power, Search } from "lucide-vue-next";
-import { ROLE_LABEL, api, errText } from "../../api.js";
-import { dateShort, initials } from "../../format.js";
+import { ChevronLeft, ChevronRight, KeyRound, MoreHorizontal, Plus, RotateCcw, Search } from "lucide-vue-next";
+import { api, can, errText } from "../../api.js";
+import { dateShort } from "../../format.js";
 import Modal from "../../components/Modal.vue";
 import SecretModal from "../../components/SecretModal.vue";
-import ResetRequests from "./ResetRequests.vue";
+import ResetRequestsDialog from "./ResetRequestsDialog.vue";
 
-const props = defineProps({ base: { type: String, default: "/admin/users" }, heading: { type: String, default: "Pengguna" } });
-const emit = defineEmits(["changed"]);   // changed: ada data yang berubah (induk memuat ulang ringkasannya)
+const props = defineProps({ platform: Boolean, title: { type: String, default: "" } });
+const emit = defineEmits(["changed"]);
+const opt = () => ({ platform: props.platform });
 
-const data = ref(null), q = ref(""), err = ref(""), notice = ref(""), loading = ref(false), menu = ref(null);
-const form = ref(null), busy = ref(false), formErr = ref("");
-const secret = ref(null), confirm = ref(null), requests = ref(null);
-const roles = computed(() => data.value?.roles || ["dokter", "admin"]);
+const STATUS = { all: "Semua status", active: "Aktif", inactive: "Nonaktif", locked: "Terkunci", "must-change": "Wajib ganti kata sandi" };
 const EMPTY = { id: null, display_name: "", email: "", nip: "", simrs_user_id: "", role: "", title: "", password: "" };
 
-let seq = 0;
+const data = ref(null), loading = ref(true), err = ref(""), notice = ref("");
+const search = ref(""), role = ref("all"), status = ref("all"), page = ref(1), pageSize = ref(10);
+const menu = ref(null), action = ref(null), form = ref(null), busy = ref(false), formErr = ref("");
+const secret = ref(null), pending = ref(0), roleInfo = ref([]), pickedRole = ref("");
+
+const isLocked = (u) => !!u.locked_until && new Date(u.locked_until) > new Date();
+const clock = (iso) => new Date(iso).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", hour12: false }).replace(".", ":");
+
 async function load() {
-  const my = ++seq;                                          // respons lama (base/pencarian sudah berganti) tidak boleh menimpa yang baru
-  loading.value = true; err.value = "";
-  try {
-    const r = await api(props.base + (q.value.trim() ? "?q=" + encodeURIComponent(q.value.trim()) : ""));
-    if (my !== seq) return;
-    data.value = r;
-  } catch (e) { if (my === seq) err.value = errText(e); } finally { if (my === seq) loading.value = false; }
+  loading.value = true;
+  try { data.value = await api("/admin/users", opt()); err.value = ""; }
+  catch (e) { err.value = errText(e); } finally { loading.value = false; }
 }
-let timer;
-watch(q, () => { clearTimeout(timer); timer = setTimeout(load, 250); });
-watch(() => props.base, () => { data.value = null; load(); });
+async function loadPending() {
+  try { pending.value = (await api("/admin/users/password-reset-requests", opt())).total || 0; } catch { pending.value = 0; }
+}
 const closeMenu = () => { menu.value = null; };
-onMounted(() => { load(); document.addEventListener("click", closeMenu); window.addEventListener("scroll", closeMenu, true); window.addEventListener("resize", closeMenu); });
+onMounted(() => { load(); loadPending(); document.addEventListener("click", closeMenu); window.addEventListener("scroll", closeMenu, true); window.addEventListener("resize", closeMenu); });
 onUnmounted(() => { document.removeEventListener("click", closeMenu); window.removeEventListener("scroll", closeMenu, true); window.removeEventListener("resize", closeMenu); });
+
+const roles = computed(() => data.value?.roles || []);
+const label = (r) => data.value?.role_labels?.[r] || r;
+const filtered = computed(() => {
+  const q = search.value.trim().toLowerCase();
+  return (data.value?.items || []).filter((u) => {
+    if (q && !`${u.display_name} ${u.email || ""} ${u.nip || ""} ${u.username}`.toLowerCase().includes(q)) return false;
+    if (role.value !== "all" && u.role !== role.value) return false;
+    if (status.value === "active") return u.active && !isLocked(u);
+    if (status.value === "inactive") return !u.active;
+    if (status.value === "locked") return isLocked(u);
+    if (status.value === "must-change") return u.active && u.must_change_password;
+    return true;
+  });
+});
+const isFiltered = computed(() => !!search.value.trim() || role.value !== "all" || status.value !== "all");
+const pages = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize.value)));
+const rows = computed(() => filtered.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value));
+watch([search, role, status, pageSize], () => { page.value = 1; });
+watch(pages, (n) => { if (page.value > n) page.value = n; });
+function resetFilters() { search.value = ""; role.value = "all"; status.value = "all"; }
 
 // Menu aksi digambar di luar tabel (position: fixed) agar tidak terpotong wadah tabel yang bisa digulir.
 function openMenu(u, e) {
   if (menu.value?.u.id === u.id) { menu.value = null; return; }
-  const r = e.currentTarget.getBoundingClientRect(), w = 230, h = u.is_self ? 60 : u.locked_until ? 210 : 170;
-  menu.value = { u, left: Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)),
-    top: r.bottom + h > window.innerHeight - 8 ? Math.max(8, r.top - h - 4) : r.bottom + 4 };
+  const r = e.currentTarget.getBoundingClientRect(), w = 220, h = 230;
+  menu.value = { u, left: Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)), top: r.bottom + h > window.innerHeight - 8 ? Math.max(8, r.top - h - 4) : r.bottom + 4 };
 }
+function open(kind, u) { menu.value = null; formErr.value = ""; action.value = { kind, u }; }
 
-const items = computed(() => data.value?.items || []);
-const label = (r) => data.value?.role_labels?.[r] || ROLE_LABEL[r] || r;
-
-function openNew() { formErr.value = ""; form.value = { ...EMPTY, role: roles.value[0], _orig: null }; }
+function openCreate() { formErr.value = ""; form.value = { ...EMPTY, role: roles.value[0] || "" }; }
 function openEdit(u) {
-  formErr.value = ""; menu.value = null;
-  form.value = { id: u.id, display_name: u.display_name, email: u.email || "", nip: u.nip || "", simrs_user_id: u.simrs_user_id || "", role: u.role, title: u.title || "", password: "", _orig: u, self: u.is_self };
+  menu.value = null; formErr.value = "";
+  form.value = { id: u.id, display_name: u.display_name, email: u.email || "", nip: u.nip || "", simrs_user_id: u.simrs_user_id || "", title: u.title || "", _orig: u };
 }
-
-async function save() {
+async function saveForm() {
   const f = form.value; formErr.value = ""; busy.value = true;
   try {
     if (!f.id) {
-      const r = await api(props.base, { method: "POST", json: {
+      const r = await api("/admin/users", { method: "POST", ...opt(), json: {
         display_name: f.display_name, email: f.email.trim() || null, nip: f.nip.trim() || null,
         simrs_user_id: f.simrs_user_id.trim() || null, role: f.role, title: f.title.trim() || null, password: f.password || null } });
       form.value = null;
       if (r.temporary_password) secret.value = { title: "Akun dibuat", who: f.display_name, login: f.email.trim() || f.nip.trim(), pw: r.temporary_password };
-      else notice.value = `Akun ${f.display_name} dibuat.`;
+      else notice.value = `Akun ${f.display_name} dibuat. Pengguna wajib mengganti kata sandi saat pertama kali masuk.`;
     } else {
-      const o = f._orig, patch = {};          // kirim hanya yang berubah (akun lama tanpa email/NIP tetap bisa diubah hal lain)
+      const o = f._orig, patch = {};          // kirim hanya yang berubah
       if (f.display_name !== o.display_name) patch.display_name = f.display_name;
       if ((f.email.trim() || null) !== (o.email || null)) patch.email = f.email.trim() || null;
       if ((f.nip.trim() || null) !== (o.nip || null)) patch.nip = f.nip.trim() || null;
       if (f.simrs_user_id.trim() && f.simrs_user_id.trim() !== o.simrs_user_id) patch.simrs_user_id = f.simrs_user_id.trim();
-      if (f.role !== o.role) patch.role = f.role;
       if ((f.title.trim() || null) !== (o.title || null)) patch.title = f.title.trim() || null;
-      if (Object.keys(patch).length) await api(`${props.base}/${f.id}`, { method: "PUT", json: patch });
+      if (Object.keys(patch).length) await api(`/admin/users/${f.id}`, { method: "PUT", json: patch, ...opt() });
       form.value = null; notice.value = "Perubahan disimpan.";
     }
     await load(); emit("changed");
   } catch (e) { formErr.value = errText(e); } finally { busy.value = false; }
 }
 
-function ask(u, kind) { menu.value = null; confirm.value = { u, kind }; err.value = ""; }
-async function doConfirm() {
-  const { u, kind } = confirm.value; busy.value = true;
+async function openRoles(u) {
+  open("roles", u); pickedRole.value = u.role;
+  // Keterangan tiap role (deskripsi, izin) untuk membantu memilih; daftar kode + label sudah ada dari daftar pengguna.
+  try { roleInfo.value = (await api("/admin/roles", opt())).roles; } catch { roleInfo.value = roles.value.map((code) => ({ code, label: label(code), name: code, description: "", permissions: [] })); }
+}
+async function confirmAction() {
+  const { kind, u } = action.value; busy.value = true; formErr.value = "";
   try {
-    if (kind === "reset") {
-      const r = await api(`${props.base}/${u.id}/reset-password`, { method: "POST", json: {} });
-      confirm.value = null; secret.value = { title: "Kata sandi diatur ulang", who: u.display_name, login: u.email || u.nip || u.username, pw: r.temporary_password };
-      requests.value?.load();                              // reset langsung menuntaskan permintaan "lupa kata sandi" yang tertunda
+    if (kind === "roles") {
+      if (pickedRole.value !== u.role) await api(`/admin/users/${u.id}`, { method: "PUT", json: { role: pickedRole.value }, ...opt() });
+      notice.value = `Role ${u.display_name} diperbarui; izinnya langsung berlaku.`;
+    } else if (kind === "reset") {
+      const r = await api(`/admin/users/${u.id}/reset-password`, { method: "POST", json: {}, ...opt() });
+      secret.value = { title: "Kata sandi direset", who: u.display_name, login: u.email || u.nip || u.username, pw: r.temporary_password };
+      loadPending();
     } else if (kind === "unlock") {
-      await api(`${props.base}/${u.id}/unlock`, { method: "POST" });
-      confirm.value = null; notice.value = `Kunci akun ${u.display_name} dibuka; kata sandinya tidak berubah.`;
+      await api(`/admin/users/${u.id}/unlock`, { method: "POST", ...opt() });
+      notice.value = `Kunci akun ${u.display_name} dibuka; kata sandinya tidak berubah.`;
     } else {
-      await api(`${props.base}/${u.id}`, { method: "PUT", json: { active: kind === "enable" } });
-      confirm.value = null; notice.value = kind === "enable" ? `${u.display_name} diaktifkan kembali.` : `${u.display_name} dinonaktifkan; tidak bisa login lagi.`;
+      await api(`/admin/users/${u.id}`, { method: "PUT", json: { active: !u.active }, ...opt() });
+      notice.value = u.active ? `${u.display_name} dinonaktifkan; tidak bisa login lagi.` : `${u.display_name} diaktifkan kembali.`;
     }
-    await load(); emit("changed");
-  } catch (e) { confirm.value = null; err.value = errText(e); } finally { busy.value = false; }
+    action.value = null; await load(); emit("changed");
+  } catch (e) { formErr.value = errText(e); } finally { busy.value = false; }
 }
 </script>
 
 <template>
-  <div class="adm-wrap adm-wide">
-    <p v-if="err" class="banner bad" role="alert">{{ err }}</p>
+  <div class="um">
     <p v-if="notice" class="adm-ok" role="status">{{ notice }}</p>
 
-    <ResetRequests ref="requests" :base="base" @changed="load(); emit('changed')" />
+    <section class="card um-card">
+      <h2 v-if="title" class="um-title">{{ title }}</h2>
+      <!-- Toolbar: filter di kiri, aksi di kanan -->
+      <div class="um-toolbar">
+        <label class="um-search"><Search :size="15" /><input v-model="search" class="input" placeholder="Cari nama, email, atau NIP" aria-label="Cari pengguna" /></label>
+        <select v-model="role" class="input um-select" aria-label="Filter role">
+          <option value="all">Semua role</option><option v-for="r in roles" :key="r" :value="r">{{ label(r) }}</option>
+        </select>
+        <select v-model="status" class="input um-select" aria-label="Filter status">
+          <option v-for="(text, key) in STATUS" :key="key" :value="key">{{ text }}</option>
+        </select>
+        <button class="btn um-reset" :disabled="!isFiltered" title="Hapus filter" aria-label="Hapus filter" @click="resetFilters"><RotateCcw :size="15" /></button>
+        <span class="um-grow" />
+        <button class="btn" @click="action = { kind: 'requests' }"><KeyRound :size="15" />Permintaan reset<span v-if="pending" class="um-count">{{ pending }}</span></button>
+        <button class="btn btn-primary" @click="openCreate"><Plus :size="15" />Tambah pengguna</button>
+      </div>
 
-    <section class="card adm-box">
-      <header class="adm-cardhead">
-        <h2>{{ heading }}</h2><span class="adm-count">{{ data?.total ?? 0 }}</span>
-        <label v-if="(data?.total ?? 0) > 8 || q" class="adm-grow" style="max-width: 260px; position: relative; margin-left: 8px">
-          <Search :size="14" style="position: absolute; left: 10px; top: 9px; color: var(--subtle)" />
-          <input v-model="q" class="input" style="height: 32px; padding-left: 30px; font-size: 13px" placeholder="Cari pengguna" aria-label="Cari pengguna" />
-        </label>
-        <button class="btn btn-primary adm-btn-sm adm-spacer" @click="openNew"><Plus :size="15" />Tambah pengguna</button>
-      </header>
+      <p v-if="err" class="banner bad" role="alert"><span>{{ err }}</span></p>
+
       <div class="adm-scroll">
-        <table class="adm-table adm-fig">
-          <thead><tr><th>NAMA</th><th style="width: 120px">PERAN</th><th style="width: 150px">JABATAN</th><th style="width: 170px">STATUS</th><th style="width: 56px" /></tr></thead>
+        <table class="um-table">
+          <thead><tr><th>Pengguna</th><th>Role</th><th>Status</th><th>Login terakhir</th><th class="um-thact">Aksi</th></tr></thead>
           <tbody>
-            <tr v-for="u in items" :key="u.id" :class="{ 'adm-off': !u.active }">
-              <td><div class="adm-who"><span class="avatar" style="width: 30px; height: 30px">{{ initials(u.display_name) }}</span>
-                <div><div class="adm-name">{{ u.display_name }}<span v-if="u.is_self" class="adm-sub"> (Anda)</span></div>
-                  <div class="adm-sub">{{ u.email || u.nip || "@" + u.username }}</div></div></div></td>
-              <td class="adm-cell">{{ label(u.role) }}</td>
-              <td class="adm-cell">{{ u.title || "—" }}</td>
-              <td><div class="adm-stat">
-                <span class="adm-badge" :class="u.active ? 'ok' : ''">{{ u.active ? "Aktif" : "Nonaktif" }}</span>
-                <span v-if="u.locked_until" class="adm-badge bad" :title="'Terkunci sampai ' + dateShort(u.locked_until) + ' karena gagal login berulang'">Terkunci</span>
-                <span v-if="u.must_change_password" class="adm-badge warn" title="Masih memakai kata sandi sementara dari admin">Sandi sementara</span>
+            <tr v-for="u in rows" :key="u.id">
+              <td><div class="um-name">{{ u.display_name }}<span v-if="u.is_self" class="um-you"> (Anda)</span></div>
+                <div class="um-sub adm-mono">{{ u.email || u.nip || "@" + u.username }}<template v-if="u.title"> · <span class="um-jab">{{ u.title }}</span></template></div></td>
+              <td><span class="um-role">{{ label(u.role) }}</span></td>
+              <td><div class="um-badges">
+                <span v-if="!u.active" class="um-b bad">Nonaktif</span>
+                <span v-if="isLocked(u)" class="um-b bad">Terkunci s.d. {{ clock(u.locked_until) }}</span>
+                <span v-if="u.active && u.must_change_password" class="um-b line">Wajib ganti kata sandi</span>
+                <span v-if="u.active && !isLocked(u) && !u.must_change_password" class="um-b">Aktif</span>
               </div></td>
-              <td class="adm-act" @click.stop>
+              <td class="um-cell">{{ u.last_login_at ? dateShort(u.last_login_at) : "Belum pernah" }}</td>
+              <td class="um-act" @click.stop>
                 <button class="adm-ib" :aria-label="'Aksi untuk ' + u.display_name" aria-haspopup="menu" :aria-expanded="menu?.u.id === u.id" @click.stop="openMenu(u, $event)"><MoreHorizontal :size="18" /></button>
               </td>
             </tr>
-            <tr v-if="data && !items.length"><td colspan="5" class="adm-empty">{{ loading ? "Memuat…" : "Tidak ada pengguna yang cocok." }}</td></tr>
+            <tr v-if="!loading && !rows.length"><td colspan="5" class="adm-empty">{{ isFiltered ? "Tidak ada pengguna yang cocok dengan filter." : "Belum ada pengguna." }}</td></tr>
+            <tr v-if="loading && !rows.length"><td colspan="5" class="adm-empty">Memuat…</td></tr>
           </tbody>
         </table>
       </div>
+
+      <!-- Paginasi -->
+      <div class="um-pager">
+        <span class="muted">{{ filtered.length ? `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, filtered.length)} dari ${filtered.length}` : "0" }} pengguna</span>
+        <span class="um-grow" />
+        <label class="um-psize">Per halaman
+          <select v-model.number="pageSize" class="input" aria-label="Jumlah baris per halaman"><option :value="10">10</option><option :value="20">20</option><option :value="50">50</option></select></label>
+        <button class="btn um-pbtn" :disabled="page <= 1" aria-label="Halaman sebelumnya" @click="page--"><ChevronLeft :size="16" /></button>
+        <span class="um-pnum">{{ page }} / {{ pages }}</span>
+        <button class="btn um-pbtn" :disabled="page >= pages" aria-label="Halaman berikutnya" @click="page++"><ChevronRight :size="16" /></button>
+      </div>
     </section>
 
+    <!-- Menu aksi per baris -->
     <Teleport to="body">
       <div v-if="menu" class="adm-menu card" role="menu" :style="{ top: menu.top + 'px', left: menu.left + 'px' }" @click.stop>
-        <button role="menuitem" @click="openEdit(menu.u)"><Pencil :size="14" />Ubah data</button>
-        <template v-if="!menu.u.is_self">
-          <button v-if="menu.u.locked_until" role="menuitem" @click="ask(menu.u, 'unlock')"><LockOpen :size="14" />Buka kunci akun</button>
-          <button role="menuitem" @click="ask(menu.u, 'reset')"><KeyRound :size="14" />Atur ulang kata sandi</button>
-          <button v-if="menu.u.active" role="menuitem" class="adm-danger" @click="ask(menu.u, 'disable')"><Power :size="14" />Nonaktifkan akun</button>
-          <button v-else role="menuitem" @click="ask(menu.u, 'enable')"><Power :size="14" />Aktifkan kembali</button>
-        </template>
+        <button role="menuitem" @click="openEdit(menu.u)">Ubah data</button>
+        <button v-if="can('user:manage')" role="menuitem" :disabled="menu.u.is_self" @click="openRoles(menu.u)">Atur role</button>
+        <button role="menuitem" :disabled="menu.u.is_self" @click="open('reset', menu.u)">Reset kata sandi</button>
+        <button v-if="isLocked(menu.u)" role="menuitem" @click="open('unlock', menu.u)">Buka kunci akun</button>
+        <hr class="um-sep" />
+        <button role="menuitem" :class="{ 'adm-danger': menu.u.active }" :disabled="menu.u.is_self" @click="open('status', menu.u)">{{ menu.u.active ? "Nonaktifkan" : "Aktifkan" }}</button>
       </div>
     </Teleport>
-    <p class="adm-hint">Pengguna masuk dengan email atau NIP. Akun yang dinonaktifkan tidak bisa login, tetapi riwayat sesinya tetap tersimpan.
-      Akun terkunci otomatis setelah gagal login berulang dan terbuka sendiri setelah beberapa menit, atau bisa dibuka dari menu aksi.</p>
 
-    <!-- Tambah / ubah -->
-    <Modal v-if="form" :width="600" :label="form.id ? 'Ubah pengguna' : 'Tambah pengguna'" @close="form = null">
-      <form @submit.prevent="save">
-        <h2 class="adm-modal-h">{{ form.id ? "Ubah pengguna" : "Tambah pengguna" }}</h2>
-        <p class="adm-hint" style="margin-bottom: 14px">Isi minimal salah satu: email atau NIP. Itu dipakai untuk login.</p>
-        <div class="adm-form">
-          <div class="field adm-full"><label for="u-n">Nama lengkap</label><input id="u-n" v-model="form.display_name" class="input" required maxlength="200" placeholder="dr. Anisa Putri, Sp.PD" /></div>
-          <div class="field"><label for="u-e">Email</label><input id="u-e" v-model="form.email" class="input" type="email" autocomplete="off" placeholder="anisa.putri@rs.co.id" /></div>
-          <div class="field"><label for="u-i">NIP</label><input id="u-i" v-model="form.nip" class="input" autocomplete="off" placeholder="198503122010012003" /></div>
+    <!-- Tambah / ubah data -->
+    <Modal v-if="form" :width="600" :label="form.id ? 'Ubah data pengguna' : 'Tambah pengguna'" @close="form = null">
+      <form @submit.prevent="saveForm">
+        <h2 class="adm-modal-h">{{ form.id ? "Ubah data pengguna" : "Tambah pengguna" }}</h2>
+        <p class="muted">Isi minimal salah satu: email atau NIP. Itu dipakai untuk login.</p>
+        <div class="adm-form" style="margin-top: 14px">
+          <div class="field adm-full"><label for="u-n">Nama lengkap</label><input id="u-n" v-model="form.display_name" class="input" required maxlength="200" placeholder="dr. Budi Santoso, Sp.PD" /></div>
+          <div class="field"><label for="u-e">Email</label><input id="u-e" v-model="form.email" class="input" type="email" autocomplete="off" placeholder="budi@rs.co.id" /></div>
+          <div class="field"><label for="u-i">NIP</label><input id="u-i" v-model="form.nip" class="input" autocomplete="off" /></div>
           <div class="field"><label for="u-s">ID dokter di SIMRS</label><input id="u-s" v-model="form.simrs_user_id" class="input" autocomplete="off" placeholder="Kosong = otomatis" /></div>
-          <div class="field"><label for="u-r">Peran</label>
-            <select id="u-r" v-model="form.role" class="input" :disabled="form.self || roles.length === 1"><option v-for="r in roles" :key="r" :value="r">{{ label(r) }}</option></select>
-            <span v-if="form.self" class="adm-hint">Peran akun sendiri tidak bisa diubah.</span>
-            <span v-else-if="roles.length === 1" class="adm-hint">Daftar ini hanya berisi {{ label(roles[0]) }}.</span></div>
-          <div class="field adm-full"><label for="u-t">Jabatan (opsional)</label><input id="u-t" v-model="form.title" class="input" maxlength="80" placeholder="Dokter Umum, Sp.PD, Perawat…" />
-            <span class="adm-hint">Teks bebas yang tampil di tabel dan di bawah nama pengguna. Tidak memengaruhi hak akses.</span></div>
-          <div v-if="!form.id" class="field adm-full"><label for="u-p">Kata sandi awal (opsional)</label>
-            <input id="u-p" v-model="form.password" class="input" type="text" autocomplete="off" placeholder="Kosong = dibuatkan otomatis dan ditampilkan sekali" />
-            <span class="adm-hint">Minimal 10 karakter bila diisi sendiri. Pengguna wajib menggantinya saat pertama kali masuk.</span></div>
+          <div class="field"><label for="u-t">Jabatan (opsional)</label><input id="u-t" v-model="form.title" class="input" maxlength="80" placeholder="Dokter Umum, Sp.PD, Perawat…" /></div>
+          <div v-if="!form.id" class="field"><label for="u-r">Role</label>
+            <select id="u-r" v-model="form.role" class="input"><option v-for="r in roles" :key="r" :value="r">{{ label(r) }}</option></select></div>
+          <div v-if="!form.id" class="field"><label for="u-p">Kata sandi awal</label>
+            <input id="u-p" v-model="form.password" class="input" type="text" autocomplete="off" placeholder="Kosong = dibuat otomatis" />
+            <span class="adm-hint">Minimal 10 karakter bila diisi. Pengguna wajib menggantinya saat login pertama.</span></div>
         </div>
-        <p v-if="formErr" class="banner bad" role="alert" style="margin-top: 14px">{{ formErr }}</p>
-        <div class="adm-modal-actions">
-          <button type="button" class="btn" @click="form = null">Batal</button>
-          <button class="btn btn-primary" :disabled="busy">{{ busy ? "Menyimpan…" : form.id ? "Simpan perubahan" : "Buat akun" }}</button>
-        </div>
+        <p v-if="formErr" class="banner bad" role="alert" style="margin-top: 14px"><span>{{ formErr }}</span></p>
+        <div class="adm-modal-actions"><button type="button" class="btn" @click="form = null">Batal</button>
+          <button class="btn btn-primary" :disabled="busy">{{ busy ? "Menyimpan…" : form.id ? "Simpan" : "Tambah pengguna" }}</button></div>
       </form>
     </Modal>
 
-    <!-- Konfirmasi -->
-    <Modal v-if="confirm" :width="460" label="Konfirmasi" @close="confirm = null">
-      <h2 class="adm-modal-h">{{ { reset: "Atur ulang kata sandi?", unlock: "Buka kunci akun?", disable: "Nonaktifkan akun?", enable: "Aktifkan kembali akun?" }[confirm.kind] }}</h2>
-      <p class="muted">
-        <template v-if="confirm.kind === 'reset'">Kata sandi <b>{{ confirm.u.display_name }}</b> diganti dengan kata sandi sementara yang ditampilkan sekali. Kata sandi lama tidak berlaku lagi, semua sesi login akun ini berakhir, dan pemilik akun wajib membuat kata sandi baru saat masuk.</template>
-        <template v-else-if="confirm.kind === 'unlock'"><b>{{ confirm.u.display_name }}</b> terkunci karena gagal login berulang. Setelah dibuka, ia bisa mencoba masuk lagi dengan kata sandi yang sama. Bila ia lupa kata sandinya, pakai <b>Atur ulang kata sandi</b>.</template>
-        <template v-else-if="confirm.kind === 'disable'"><b>{{ confirm.u.display_name }}</b> tidak akan bisa login. Sesi yang sudah ada dan riwayatnya tetap tersimpan.</template>
-        <template v-else><b>{{ confirm.u.display_name }}</b> bisa login lagi dengan kata sandi yang sama seperti sebelumnya.</template>
-      </p>
-      <div class="adm-modal-actions">
-        <button class="btn" @click="confirm = null">Batal</button>
-        <button class="btn" :class="confirm.kind === 'disable' ? 'btn-danger' : 'btn-primary'" :disabled="busy" @click="doConfirm">{{ busy ? "Memproses…" : "Ya, lanjutkan" }}</button>
+    <!-- Atur role -->
+    <Modal v-if="action?.kind === 'roles'" :width="520" label="Atur role" @close="action = null">
+      <h2 class="adm-modal-h">Atur role</h2>
+      <p class="muted">Role menentukan menu dan aksi yang boleh dilakukan <b>{{ action.u.display_name }}</b>. Setiap pengguna memakai satu role; perubahan langsung berlaku.</p>
+      <div class="um-roles" role="radiogroup" aria-label="Pilih role">
+        <label v-for="r in roleInfo" :key="r.code" class="um-ropt" :class="{ on: pickedRole === r.code }">
+          <input v-model="pickedRole" type="radio" name="um-role" :value="r.code" />
+          <span><b>{{ r.label }}</b> <small class="adm-mono">{{ r.name }}</small><small v-if="r.description">{{ r.description }}</small><small>{{ r.permissions.length }} izin</small></span>
+        </label>
       </div>
+      <p v-if="formErr" class="banner bad" role="alert" style="margin-top: 12px"><span>{{ formErr }}</span></p>
+      <div class="adm-modal-actions"><button class="btn" @click="action = null">Batal</button>
+        <button class="btn btn-primary" :disabled="busy || pickedRole === action.u.role" @click="confirmAction">{{ busy ? "Menyimpan…" : "Simpan role" }}</button></div>
     </Modal>
 
+    <!-- Reset / buka kunci / status -->
+    <Modal v-if="['reset', 'unlock', 'status'].includes(action?.kind)" :width="460" label="Konfirmasi" @close="action = null">
+      <h2 class="adm-modal-h">{{ action.kind === "reset" ? "Reset kata sandi?" : action.kind === "unlock" ? "Buka kunci akun?" : action.u.active ? "Nonaktifkan akun?" : "Aktifkan akun?" }}</h2>
+      <p class="muted">
+        <template v-if="action.kind === 'reset'">Kata sandi <b>{{ action.u.display_name }}</b> diganti dengan kata sandi sementara yang ditampilkan sekali. Semua sesi login akun ini berakhir, dan pemiliknya wajib membuat kata sandi baru saat masuk.</template>
+        <template v-else-if="action.kind === 'unlock'"><b>{{ action.u.display_name }}</b> terkunci karena gagal login berulang. Setelah dibuka, ia bisa mencoba masuk lagi dengan kata sandi yang sama.</template>
+        <template v-else-if="action.u.active"><b>{{ action.u.display_name }}</b> tidak akan bisa login. Riwayat dan datanya tetap tersimpan.</template>
+        <template v-else><b>{{ action.u.display_name }}</b> bisa login lagi dengan kata sandi yang sama seperti sebelumnya.</template>
+      </p>
+      <p v-if="formErr" class="banner bad" role="alert" style="margin-top: 12px"><span>{{ formErr }}</span></p>
+      <div class="adm-modal-actions"><button class="btn" @click="action = null">Batal</button>
+        <button class="btn" :class="action.kind === 'status' && action.u.active ? 'btn-danger' : 'btn-primary'" :disabled="busy" @click="confirmAction">{{ busy ? "Memproses…" : "Ya, lanjutkan" }}</button></div>
+    </Modal>
+
+    <ResetRequestsDialog v-if="action?.kind === 'requests'" :platform="platform" @close="action = null" @decided="loadPending(); load(); emit('changed')" />
     <SecretModal v-if="secret" v-bind="secret" @close="secret = null" />
   </div>
 </template>
+
+<style scoped>
+.um { display: grid; gap: 12px; }
+.um-card { padding: 16px; display: grid; gap: 14px; }
+.um-title { font-size: 16px; font-weight: 700; margin: 0; }
+.um-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.um-toolbar .input, .um-toolbar .btn { height: 36px; font-size: 13px; }
+.um-search { position: relative; display: flex; align-items: center; flex: 1 1 220px; max-width: 320px; }
+.um-search svg { position: absolute; left: 10px; color: var(--subtle); pointer-events: none; }
+.um-search .input { padding-left: 32px; }
+.um-select { width: auto; min-width: 150px; }
+.um-reset { width: 36px; padding: 0; }
+.um-grow { flex: 1; }
+.um-count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; }
+
+.um-table { width: 100%; border-collapse: collapse; min-width: 720px; }
+.um-table th { text-align: left; font-size: 13px; font-weight: 600; color: var(--muted); padding: 10px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.um-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.um-table tbody tr:hover td { background: var(--bg); }
+.um-thact { width: 56px; }
+.um-name { font-weight: 600; }
+.um-you { color: var(--muted); font-weight: 400; }
+.um-sub { color: var(--muted); font-size: 12px; }
+.um-jab { font-family: var(--font, inherit); }
+.um-role { display: inline-flex; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border); font-size: 12px; font-weight: 600; }
+.um-badges { display: flex; flex-wrap: wrap; gap: 4px; }
+.um-b { display: inline-flex; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--bg); color: var(--muted); border: 1px solid transparent; white-space: nowrap; }
+.um-b.bad { background: var(--danger-bg); color: var(--danger); }
+.um-b.line { background: none; border-color: var(--border); color: var(--ink); }
+.um-cell { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.um-act { text-align: right; }
+.um-sep { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
+
+.um-pager { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.um-psize { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
+.um-psize .input { height: 32px; width: auto; font-size: 13px; }
+.um-pbtn { width: 32px; height: 32px; padding: 0; }
+.um-pnum { min-width: 48px; text-align: center; color: var(--muted); }
+
+.um-roles { display: grid; gap: 8px; margin-top: 14px; max-height: 50vh; overflow-y: auto; }
+.um-ropt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
+.um-ropt.on { border-color: var(--purple-500); background: var(--purple-50); }
+.um-ropt input { margin-top: 3px; accent-color: var(--purple-600); }
+.um-ropt span { display: grid; }
+.um-ropt small { color: var(--muted); font-size: 12px; }
+</style>

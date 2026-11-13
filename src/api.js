@@ -1,7 +1,8 @@
 // Tidak ada API key/rahasia di sini. Token login hanya di sessionStorage tab ini (lihat restoreSession).
 import { reactive } from "vue";
 
-// hospital: ID rumah sakit yang sedang dijadikan konteks oleh pengelola platform (null = bekerja di platform).
+// hospital: ID rumah sakit tempat pengelola platform (superadmin) sedang bekerja. Superadmin selalu bekerja di dalam
+// sebuah rumah sakit (dipilih di sidebar) sehingga semua menu tersedia; null hanya bila belum ada rumah sakit.
 export const auth = reactive({ token: null, me: null, embed: false, hospital: null });
 
 export class ApiError extends Error {
@@ -15,11 +16,12 @@ export const setUnauthorizedHandler = (fn) => { onUnauthorized = fn; };
 let onMustChange = () => {};
 export const setMustChangeHandler = (fn) => { onMustChange = fn; };
 
-export async function api(path, { method = "GET", json, body, signal } = {}) {
+// platform: true = kirim tanpa konteks rumah sakit (untuk data milik platform: daftar RS, akun superadmin).
+export async function api(path, { method = "GET", json, body, signal, platform = false } = {}) {
   const headers = {};
   if (auth.token) headers.Authorization = "Bearer " + auth.token;
   // Pengelola platform bekerja DI DALAM sebuah RS: server memperlakukan request sebagai pengelola penuh RS itu.
-  if (auth.token && auth.hospital) headers["X-MedVoice-Hospital"] = auth.hospital;
+  if (auth.token && auth.hospital && !platform) headers["X-MedVoice-Hospital"] = auth.hospital;
   if (json !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(json); }
   const r = await fetch("/v1" + path, { method, headers, body, signal });
   let data = null;
@@ -44,13 +46,24 @@ const KEY = "medvoice.token", HKEY = "medvoice.hospital";
 const store = (t) => { try { t ? sessionStorage.setItem(KEY, t) : sessionStorage.removeItem(KEY); } catch { /* penyimpanan diblokir */ } };
 const storeHospital = (h) => { try { h ? sessionStorage.setItem(HKEY, h) : sessionStorage.removeItem(HKEY); } catch { /* penyimpanan diblokir */ } };
 
-// setHospital: pengelola platform memilih rumah sakit sebagai konteks (null = kembali ke platform). Profil dimuat ulang
-// karena izin efektifnya berubah: di dalam RS ia memegang seluruh izin rumah sakit itu. Gagal = konteks dibatalkan.
+// setHospital: pengelola platform memilih rumah sakit tempat ia bekerja. Profil dimuat ulang karena izin efektifnya
+// mengikuti RS itu (ia memegang seluruh izin rumah sakit di sana). Gagal = pilihan dibatalkan.
 export async function setHospital(id) {
   const prev = auth.hospital;
   auth.hospital = id || null;
   try { auth.me = await api("/me"); storeHospital(auth.hospital); }
   catch (e) { auth.hospital = prev; throw e; }
+}
+
+// enterDefaultHospital: superadmin yang belum memilih rumah sakit langsung masuk ke rumah sakit pertama (yang aktif
+// lebih dulu), supaya semua menu langsung tersedia seperti admin di SIMRS. Tanpa rumah sakit sama sekali: tetap di platform.
+export async function enterDefaultHospital() {
+  if (!can("hospital:manage") || auth.hospital || auth.embed) return;
+  try {
+    const list = (await api("/platform/hospitals", { platform: true })).items || [];
+    const pick = list.find((h) => h.active) || list[0];
+    if (pick) await setHospital(pick.id);
+  } catch { /* daftar RS gagal dimuat: menu platform tetap bisa dipakai */ }
 }
 
 export async function restoreSession() {
@@ -62,6 +75,7 @@ export async function restoreSession() {
   await ensureMe();
   // Konteks RS tersimpan tetapi sudah tidak sah (RS dihapus, bukan lagi pengelola platform): kembali ke platform.
   if (auth.token && !auth.me && auth.hospital) { auth.hospital = null; storeHospital(null); await ensureMe(); }
+  await enterDefaultHospital();
 }
 
 // ensureMe memuat profil bila belum ada. Hanya 401 (token ditolak) yang mengakhiri sesi; gangguan sementara
@@ -76,6 +90,7 @@ export async function login(username, password) {
   auth.token = d.access_token;
   store(auth.token);
   auth.me = await api("/me");
+  if (!auth.me.must_change_password) await enterDefaultHospital();
 }
 
 // Kata sandi sementara (dari admin/reset) wajib diganti dulu; router menahan pengguna di halaman ganti kata sandi.
@@ -85,13 +100,15 @@ export const mustChangePassword = () => !!auth.me?.must_change_password;
 export const can = (perm) => !!auth.me?.permissions?.includes(perm);
 export const isSuperadmin = () => can("hospital:manage");                          // pengelola platform
 // Halaman bagian admin yang boleh dibuka pengguna ini, urut tampil di menu. `page` = segmen /admin/<page>.
+// Setiap menu punya izinnya sendiri (seperti di SIMRS); superadmin memegang semuanya di rumah sakit yang ia pilih.
 export const adminPages = () => [
-  { page: "pengguna", label: isSuperadmin() ? "Pengguna & Rumah Sakit" : "Pengguna", show: can("user:manage") || can("hospital:manage") },
-  { page: "peran", label: "Peran & Izin", show: can("role:manage") || can("hospital:manage") },
+  { page: "pengguna", label: "Pengguna", show: can("user:manage") },
+  { page: "peran", label: "Role & Izin", show: can("role:manage") },
   { page: "antrean", label: "Antrean & Unit", show: can("visit:manage") },
   { page: "integrasi", label: "Integrasi SIMRS", show: can("integration:manage") },
   { page: "pengaturan", label: "Pengaturan", show: can("settings:manage") },
-  { page: "audit", label: "Log Audit", show: can("audit:read") && !can("settings:manage") },   // yang punya Pengaturan melihat audit di sana
+  { page: "audit", label: "Log Audit", show: can("audit:read") },
+  { page: "rumah-sakit", label: "Rumah Sakit", show: can("hospital:manage") },
   { page: "sistem", label: "Status Sistem", show: can("system:read") },
 ].filter((x) => x.show);
 export const canAdmin = () => adminPages().length > 0;
@@ -120,7 +137,10 @@ export const requestPasswordReset = (username) => api("/auth/password-reset-requ
 
 const ERR = {
   invalid_credentials: "Akun atau kata sandi salah.", rate_limited: "Terlalu banyak percobaan. Coba lagi sebentar lagi.",
-  forbidden: "Peran Anda tidak memiliki izin untuk aksi ini.",
+  forbidden: "Role Anda tidak memiliki izin untuk aksi ini.",
+  role_name_taken: "Kode role sudah dipakai di rumah sakit ini.", role_name_invalid: "Kode role: huruf kecil, angka, atau garis bawah, diawali huruf (2-40 karakter).",
+  role_label_taken: "Nama tampilan role sudah dipakai di rumah sakit ini.", role_in_use: "Role masih dipakai pengguna; pindahkan mereka ke role lain dulu.",
+  role_system_locked: "Role bawaan tidak dapat diubah atau dihapus.",
   hospital_context_forbidden: "Hanya pengelola platform yang dapat bekerja di rumah sakit lain.",
   role_escalation: "Anda tidak dapat memberikan izin administratif yang tidak Anda miliki.",
   account_locked: "Akun terkunci sementara karena terlalu banyak percobaan masuk yang gagal. Coba lagi nanti atau hubungi admin.",

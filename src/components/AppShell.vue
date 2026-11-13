@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { Activity, Bell, CalendarDays, Moon, Sun, ChevronRight, History, LayoutGrid, LogOut, Menu, Mic, ScrollText, Search, ShieldCheck, SlidersHorizontal, Stethoscope, UserRound, Users, Link2 } from "lucide-vue-next";
+import { Activity, Bell, Building2, CalendarDays, Moon, Sun, ChevronRight, History, LayoutGrid, LogOut, Menu, Mic, ScrollText, Search, ShieldCheck, SlidersHorizontal, Stethoscope, UserRound, Users, Link2 } from "lucide-vue-next";
 import { ROLE_LABEL, adminPages, api, auth, can, canAdmin, homePath, isSuperadmin, setHospital, signOut } from "../api.js";
 import { app } from "../store.js";
 import { initials } from "../format.js";
@@ -18,6 +18,7 @@ const q = ref(props.query);
 const bell = ref(false);
 watch(() => props.query, (v) => { q.value = v; });
 watch(() => route.fullPath, () => { app.navOpen = false; });
+watch(() => app.hospitalsRev, () => loadHospitals());
 
 // Menu mengikuti IZIN pengguna (dari /me), bukan nama perannya: peran buatan rumah sakit otomatis mendapat menu yang
 // sesuai. Server tetap menolak (403) apa pun di luar izin.
@@ -27,7 +28,7 @@ const nav = computed(() => [
   ...(can("session:read") ? [{ to: "/history", icon: History, label: "Riwayat Sesi", on: route.path === "/history" }] : []),
   { to: "/profil", icon: UserRound, label: "Profil Saya", on: route.path === "/profil" },
 ]);
-const ICON = { pengguna: Users, peran: ShieldCheck, antrean: CalendarDays, integrasi: Link2, pengaturan: SlidersHorizontal, audit: ScrollText, sistem: Activity };
+const ICON = { pengguna: Users, peran: ShieldCheck, antrean: CalendarDays, integrasi: Link2, pengaturan: SlidersHorizontal, audit: ScrollText, "rumah-sakit": Building2, sistem: Activity };
 const admin = computed(() => adminPages().map((x) => ({ to: "/admin/" + x.page, icon: ICON[x.page], label: x.label, on: route.path === "/admin/" + x.page })));
 
 // Pengelola platform: pilih rumah sakit sebagai konteks kerja. Di dalam RS ia bisa melakukan semua yang bisa dilakukan
@@ -35,14 +36,14 @@ const admin = computed(() => adminPages().map((x) => ({ to: "/admin/" + x.page, 
 const hospitals = ref([]), ctxErr = ref("");
 async function loadHospitals() {
   if (!isSuperadmin() || props.bare) return;
-  try { hospitals.value = (await api("/platform/hospitals")).items; } catch { /* daftar RS tidak wajib untuk halaman ini */ }
+  try { hospitals.value = (await api("/platform/hospitals", { platform: true })).items; } catch { /* daftar RS tidak wajib untuk halaman ini */ }
 }
 async function switchHospital(e) {
   ctxErr.value = "";
   try {
     await setHospital(e.target.value || null);
-    Object.assign(app, { activeSessionId: null, unit: "", notif: [], notifAt: 0 });
-    await router.replace(auth.hospital ? "/admin/pengguna" : homePath());
+    Object.assign(app, { activeSessionId: null, unit: "", notif: [], notifAt: 0, hospitalRev: (app.hospitalRev || 0) + 1 });
+    if (route.path.startsWith("/session")) await router.replace(homePath());   // sesi milik RS sebelumnya
     loadNotif();
   } catch { ctxErr.value = "Tidak bisa berpindah rumah sakit."; e.target.value = auth.hospital || ""; }
 }
@@ -85,9 +86,9 @@ async function out() { await signOut(); Object.assign(app, { activeSessionId: nu
     <aside class="side no-print" :class="{ open: app.navOpen }">
       <div class="brand"><Logo dark /></div>
       <label v-if="isSuperadmin() && !bare" class="ctx">
-        <span class="cap">Bekerja di</span>
-        <select :value="auth.hospital || ''" aria-label="Pilih rumah sakit sebagai konteks kerja" @change="switchHospital">
-          <option value="">Platform (semua rumah sakit)</option>
+        <span class="cap">Rumah sakit</span>
+        <select :value="auth.hospital || ''" aria-label="Pilih rumah sakit tempat bekerja" @change="switchHospital">
+          <option v-if="!auth.hospital" value="" disabled>Belum ada rumah sakit</option>
           <option v-for="h in hospitals" :key="h.id" :value="h.id">{{ h.name }}{{ h.active ? "" : " (nonaktif)" }}</option>
         </select>
         <span v-if="ctxErr" class="cap" role="alert">{{ ctxErr }}</span>
@@ -98,12 +99,12 @@ async function out() { await signOut(); Object.assign(app, { activeSessionId: nu
       </div>
       <nav>
         <router-link v-for="n in nav" :key="n.label" :to="n.to" class="nav" :class="{ on: n.on }"><component :is="n.icon" :size="20" />{{ n.label }}</router-link>
-        <div v-if="canAdmin()" class="sect">{{ auth.me?.acting_hospital ? auth.me.acting_hospital.toUpperCase() : isSuperadmin() ? "PLATFORM" : "ADMIN RS" }}</div>
+        <div v-if="canAdmin()" class="sect">{{ isSuperadmin() ? "ADMINISTRASI" : "ADMIN RS" }}</div>
         <router-link v-for="n in canAdmin() ? admin : []" :key="n.label" :to="n.to" class="nav" :class="{ on: n.on }"><component :is="n.icon" :size="20" />{{ n.label }}</router-link>
       </nav>
       <div class="me">
         <span class="avatar lg me-av">{{ initials(auth.me?.display_name) }}</span>
-        <div class="me-t"><div class="me-n">{{ auth.me?.display_name }}</div><div class="cap">{{ auth.me?.title || auth.me?.role_label || ROLE_LABEL[auth.me?.role] || "Dokter" }}</div></div>
+        <div class="me-t"><div class="me-n">{{ auth.me?.display_name }}</div><div class="cap">{{ auth.me?.role_label || ROLE_LABEL[auth.me?.role] || auth.me?.title || "Dokter" }}</div></div>
         <button class="ic" title="Keluar" aria-label="Keluar" @click="out"><LogOut :size="18" /></button>
       </div>
     </aside>
