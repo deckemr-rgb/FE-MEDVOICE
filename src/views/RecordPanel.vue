@@ -6,6 +6,7 @@ import { initials, mmss, clock, sexAge } from "../format.js";
 import { listMics, loadMicPrefs, saveMicPrefs } from "../live/devices.js";
 import { uploadFiles, useRecording } from "../live/useRecording.js";
 import { errText } from "../api.js";
+import { net } from "../net.js";
 import ChatBubble from "../components/ChatBubble.vue";
 import Waveform from "../components/Waveform.vue";
 
@@ -32,11 +33,27 @@ const sttChip = computed(() => {
   }
 });
 
+// Mikrofon tak kunjung terbuka: biasanya browser sedang menunggu izin (jendela kecil di dekat bilah alamat) dan
+// pengguna tidak melihatnya. Setelah beberapa detik beri petunjuk, jangan dibiarkan menunggu tanpa keterangan.
+const slowMic = ref(false);
+let micTimer;
+watch(status, (s) => {
+  clearTimeout(micTimer); slowMic.value = false;
+  if (s === "starting") micTimer = setTimeout(() => { slowMic.value = true; }, 5000);
+});
+onBeforeUnmount(() => clearTimeout(micTimer));
+
 async function begin() {
   saveMicPrefs(prefs.value);
   await rec.start(prefs.value);
 }
 onMounted(async () => { if (props.autostart) begin(); else { try { mics.value = await listMics(); } catch { micErr.value = "Izin mikrofon belum diberikan."; } } });
+
+// Unggahan gagal karena koneksi: kirim ulang sendiri begitu server terjangkau lagi (dokter tidak perlu menunggui).
+watch(() => [net.serverDown, net.online], async ([down, online]) => {
+  if (down || !online || !rec.canRetry.value || status.value !== "error") return;
+  if (await rec.upload()) emit("finished");
+});
 
 async function stopNow() {
   confirmStop.value = false;
@@ -80,6 +97,7 @@ const pick = (k, e) => { files.value[k] = e.target.files[0] || null; };
           <p v-if="micErr" class="caption">{{ micErr }}</p>
           <p class="caption">Dua mikrofon: label Dokter/Pasien pasti. Satu mikrofon: pembicara ditandai "Suara" dan diagnosis dikonfirmasi dokter.</p>
           <button class="btn btn-primary btn-lg" :disabled="status === 'starting'" @click="begin"><Mic :size="18" />{{ status === "starting" ? "Membuka mikrofon…" : "Mulai Rekam" }}</button>
+          <p v-if="slowMic" class="banner" role="status">Browser sedang menunggu izin mikrofon. Pilih "Izinkan" pada jendela izin di dekat bilah alamat (ikon gembok atau mikrofon). Bila jendelanya tidak muncul, buka pengaturan situs lalu izinkan mikrofon, kemudian muat ulang halaman.</p>
 
           <details class="up">
             <summary><Upload :size="15" />Atau unggah file audio rekaman</summary>

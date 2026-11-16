@@ -4,13 +4,14 @@
 import { computed, onMounted, ref } from "vue";
 import { Check, Copy, Eye, EyeOff, Plus, RefreshCw, Trash2 } from "lucide-vue-next";
 import { api, errText } from "../../api.js";
+import { noticeRef } from "../../net.js";
 import { dateShort } from "../../format.js";
 import Modal from "../../components/Modal.vue";
 import SubmissionsTab from "./SubmissionsTab.vue";
 
 const TABS = [["koneksi", "Koneksi & pengiriman"], ["webhook", "Webhook"], ["kunci", "Kunci API & origin"]];
 const tab = ref("koneksi");
-const d = ref(null), err = ref(""), notice = ref(""), busy = ref("");
+const d = ref(null), err = ref(""), notice = noticeRef(), busy = ref("");
 const adapter = ref(""), webhook = ref(""), origins = ref("");
 const testRes = ref(null), secret = ref(null), showSecret = ref(false), copied = ref("");
 const keyForm = ref(null), newKey = ref(null), revoke = ref(null), confirmAdapter = ref(false), hooks = ref(null);
@@ -56,7 +57,6 @@ const EVENTS = [["session.processed", "Draf SOAP selesai disusun AI"], ["session
       <button v-for="t in TABS" :key="t[0]" class="adm-tab" :class="{ on: tab === t[0] }" role="tab" :aria-selected="tab === t[0]" @click="tab = t[0]">{{ t[1] }}</button>
     </div>
     <p v-if="err" class="banner bad" role="alert">{{ err }}</p>
-    <p v-if="notice" class="adm-ok" role="status">{{ notice }}</p>
 
     <!-- ===== Koneksi & pengiriman -->
     <template v-if="tab === 'koneksi'">

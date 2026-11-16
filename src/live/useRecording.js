@@ -2,7 +2,7 @@
 //  1) MediaRecorder -> rekaman penuh berkualitas (diunggah saat Selesai; sumber SOAP).
 //  2) AudioWorklet -> detektor ucapan -> WebSocket -> teks sementara & akhir (HANYA tampilan, tidak disimpan).
 import { computed, onBeforeUnmount, ref } from "vue";
-import { api, auth } from "../api.js";
+import { api, auth, errText } from "../api.js";
 import { openSource } from "./capture.js";
 import { openMic, recorderExt } from "./devices.js";
 import { createLiveSocket } from "./liveSocket.js";
@@ -180,7 +180,7 @@ export function useRecording(sessionId) {
       status.value = "done"; parts = []; canRetry.value = false;
       return true;
     } catch (e) {
-      status.value = "error"; canRetry.value = true; error.value = "Gagal mengirim rekaman: " + (e.detail || e.message) + ". Rekaman masih tersimpan di halaman ini; coba kirim lagi.";
+      status.value = "error"; canRetry.value = true; error.value = "Rekaman belum terkirim. " + errText(e) + " Rekaman masih tersimpan di halaman ini (jangan tutup atau muat ulang); akan dikirim ulang otomatis saat koneksi pulih, atau tekan Kirim ulang.";
       return false;
     }
   }

@@ -64,6 +64,22 @@ Perintah berguna: `make logs` (log), `make down` (hentikan), `make up` (rebuild 
 
 Jika backend berada di server lain, isi `API_UPSTREAM` dengan alamatnya, mis. `http://10.0.0.5:8090`.
 
+## Umpan balik dan gangguan koneksi
+
+Ditangani terpusat, jadi halaman baru otomatis mendapatkannya:
+
+- `src/api.js`: semua panggilan API. Batas waktu 30 detik (kecuali unggah berkas), coba ulang otomatis hanya untuk `GET`,
+  dan `errText(e)` mengubah error apa pun menjadi pesan untuk pengguna (jaringan, timeout, 429, 5xx + kode laporan).
+- `src/net.js`: keadaan koneksi (`net`), `toast()` / `toast.ok()` / `toast.err()`, dan `noticeRef()` untuk pesan sukses.
+- `src/components/Feedback.vue` (dipasang sekali di `App.vue`): garis memuat, pita "server tidak dapat dihubungi", toast.
+- `App.vue`: layar tunggu bila profil belum bisa dimuat, dan lanjut otomatis saat server kembali.
+
+Aturan untuk halaman baru: panggil API lewat `api()`, tampilkan gagal dengan `errText(e)`, dan sukses dengan `toast.ok()`.
+Jangan memanggil `fetch` langsung dan jangan menelan error dengan `catch {}` kecuali memang tidak perlu diberitahukan.
+
+CI (`.github/workflows/ci.yml`) menjalankan `npm ci`, `npm test`, `npm run build`, build image, dan memastikan nginx
+menyala walau backend belum ada.
+
 ## Struktur folder
 
 ```

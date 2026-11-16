@@ -5,6 +5,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { Ban, CalendarDays, Pencil, Plus, Power, RotateCcw, Stethoscope } from "lucide-vue-next";
 import { api, errText } from "../../api.js";
+import { noticeRef } from "../../net.js";
 import Modal from "../../components/Modal.vue";
 
 const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -12,7 +13,7 @@ const STATE = { menunggu: ["Menunggu", "ok"], belum_hadir: ["Belum hadir", "warn
 
 const date = ref(localDate()), unitFilter = ref(""), doctorFilter = ref("");
 const visits = ref(null), units = ref([]), doctors = ref([]);
-const err = ref(""), notice = ref(""), loading = ref(false), busy = ref(false), formErr = ref("");
+const err = ref(""), notice = noticeRef(), loading = ref(false), busy = ref(false), formErr = ref("");
 const form = ref(null), unitForm = ref(null);
 
 const activeUnits = computed(() => units.value.filter((u) => u.active));
@@ -77,7 +78,7 @@ async function saveUnit() {
 }
 async function toggleUnit(u) {
   err.value = "";
-  try { await api("/admin/units/" + u.id, { method: "PUT", json: { active: !u.active } }); await loadUnits(); }
+  try { await api("/admin/units/" + u.id, { method: "PUT", json: { active: !u.active } }); notice.value = u.active ? `${u.name} dinonaktifkan; tidak bisa dipilih untuk kunjungan baru.` : `${u.name} diaktifkan kembali.`; await loadUnits(); }
   catch (e) { err.value = errText(e); }
 }
 </script>
@@ -86,7 +87,6 @@ async function toggleUnit(u) {
   <div class="adm-split">
     <div class="adm-main">
       <p v-if="err" class="banner bad" role="alert" style="margin-bottom: 12px">{{ err }}</p>
-      <p v-if="notice" class="adm-ok" role="status" style="margin-bottom: 12px">{{ notice }}</p>
 
       <section class="card adm-box">
         <header class="adm-cardhead vis-head">

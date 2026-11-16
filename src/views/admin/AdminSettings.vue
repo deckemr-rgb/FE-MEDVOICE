@@ -4,6 +4,7 @@
 import { computed, onMounted, ref } from "vue";
 import { Trash2 } from "lucide-vue-next";
 import { api, can, errText } from "../../api.js";
+import { noticeRef } from "../../net.js";
 import Modal from "../../components/Modal.vue";
 import AuditLog from "./AuditLog.vue";
 
@@ -13,7 +14,7 @@ const SESSION = [[30, "30 menit"], [60, "1 jam"], [120, "2 jam"], [240, "4 jam"]
 const DEFAULT_CONSENT = "Percakapan akan direkam dan diubah menjadi teks untuk membantu dokter menyusun rekam medis. Audio dihapus sesuai kebijakan retensi rumah sakit, dan hasil AI selalu ditinjau dokter.";
 
 const tab = ref("privasi");
-const d = ref(null), err = ref(""), notice = ref(""), busy = ref(""), confirmPurge = ref(false);
+const d = ref(null), err = ref(""), notice = noticeRef(), busy = ref(""), confirmPurge = ref(false);
 const retention = ref(""), consent = ref(""), session = ref("");
 
 function fill(x) { d.value = x; retention.value = x.privacy.retention_custom ?? ""; consent.value = x.privacy.consent_text || ""; session.value = x.security.session_custom ?? ""; }
@@ -48,7 +49,6 @@ const sesDirty = computed(() => (session.value === "" ? null : Number(session.va
       <button v-for="t in TABS" :key="t[0]" class="adm-tab" :class="{ on: tab === t[0] }" role="tab" :aria-selected="tab === t[0]" @click="tab = t[0]">{{ t[1] }}</button>
     </div>
     <p v-if="err" class="banner bad" role="alert">{{ err }}</p>
-    <p v-if="notice" class="adm-ok" role="status">{{ notice }}</p>
     <p v-if="d.keep_audio" class="banner bad" role="alert"><b>Mode uji aktif di server:</b> audio rekaman TIDAK dihapus setelah diproses. Hubungi pengelola server; jangan dipakai dengan data pasien nyata.</p>
 
     <template v-if="tab === 'privasi'">

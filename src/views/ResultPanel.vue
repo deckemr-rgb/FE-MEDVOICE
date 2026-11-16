@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { Copy, Link2, Plus, ShieldCheck, Sparkles, X } from "lucide-vue-next";
 import { api, can, errText } from "../api.js";
+import { net } from "../net.js";
 import { FIELD } from "../fields.js";
 import { clockHM, dur, initials, mmss, sexAge } from "../format.js";
 import ChatBubble from "../components/ChatBubble.vue";
@@ -20,7 +21,7 @@ const NOTICE = {
   stt_kosong_isi_manual: "Transkrip kosong. Isi SOAP secara manual.",
   json_llm_rusak_isi_manual: "Ekstraksi otomatis gagal dua kali. Isi SOAP secara manual.",
   kualitas_draft_rendah: "Kualitas draft rendah (banyak butir ditolak validator). Periksa dengan teliti.",
-  pipeline_gagal_isi_manual: "Pemrosesan otomatis gagal. Isi SOAP secara manual.",
+  pipeline_gagal_isi_manual: "Pemrosesan otomatis tidak berjalan (layanan AI tidak aktif atau gagal). Isi SOAP secara manual di tab SOAP, lalu setujui dan kirim seperti biasa.",
   transkrip_sudah_dihapus_sesuai_retensi: "Transkrip sudah dihapus sesuai kebijakan retensi.",
 };
 const SECTIONS = [["S", "Subjektif", "info"], ["O", "Objektif", "teal"], ["A", "Assessment", "warning"], ["P", "Plan", "purple"]];
@@ -69,7 +70,13 @@ async function load() {
   } catch (e) { loadErr.value = errText(e); }
 }
 onMounted(load);
-onBeforeUnmount(() => clearTimeout(timer));
+// Suntingan SOAP yang belum tersimpan: disimpan saat meninggalkan halaman, dicoba lagi otomatis saat koneksi pulih,
+// dan browser memperingatkan sebelum tab ditutup/dimuat ulang.
+const unsaved = () => !readOnly.value && !!review.value && dirty.value;
+const guard = (e) => { if (unsaved()) { e.preventDefault(); e.returnValue = ""; } };
+onMounted(() => window.addEventListener("beforeunload", guard));
+onBeforeUnmount(() => { clearTimeout(timer); window.removeEventListener("beforeunload", guard); if (unsaved()) save().catch(() => {}); });
+watch(() => [net.serverDown, net.online], ([down, online]) => { if (!down && online && unsaved()) save().catch(() => {}); });
 
 // ---------- draft SOAP (autosimpan)
 function initDraft() {

@@ -5,6 +5,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { ChevronLeft, ChevronRight, KeyRound, MoreHorizontal, Plus, RotateCcw, Search } from "lucide-vue-next";
 import { api, can, errText } from "../../api.js";
+import { noticeRef } from "../../net.js";
 import { dateShort } from "../../format.js";
 import Modal from "../../components/Modal.vue";
 import SecretModal from "../../components/SecretModal.vue";
@@ -17,7 +18,7 @@ const opt = () => ({ platform: props.platform });
 const STATUS = { all: "Semua status", active: "Aktif", inactive: "Nonaktif", locked: "Terkunci", "must-change": "Wajib ganti kata sandi" };
 const EMPTY = { id: null, display_name: "", email: "", nip: "", simrs_user_id: "", role: "", title: "", password: "" };
 
-const data = ref(null), loading = ref(true), err = ref(""), notice = ref("");
+const data = ref(null), loading = ref(true), err = ref(""), notice = noticeRef();
 const search = ref(""), role = ref("all"), status = ref("all"), page = ref(1), pageSize = ref(10);
 const menu = ref(null), action = ref(null), form = ref(null), busy = ref(false), formErr = ref("");
 const secret = ref(null), pending = ref(0), roleInfo = ref([]), pickedRole = ref("");
@@ -110,6 +111,9 @@ async function confirmAction() {
       const r = await api(`/admin/users/${u.id}/reset-password`, { method: "POST", json: {}, ...opt() });
       secret.value = { title: "Kata sandi direset", who: u.display_name, login: u.email || u.nip || u.username, pw: r.temporary_password };
       loadPending();
+    } else if (kind === "delete") {
+      await api(`/admin/users/${u.id}`, { method: "DELETE", ...opt() });
+      notice.value = `Akun ${u.display_name} dihapus.`;
     } else if (kind === "unlock") {
       await api(`/admin/users/${u.id}/unlock`, { method: "POST", ...opt() });
       notice.value = `Kunci akun ${u.display_name} dibuka; kata sandinya tidak berubah.`;
@@ -124,7 +128,6 @@ async function confirmAction() {
 
 <template>
   <div class="um">
-    <p v-if="notice" class="adm-ok" role="status">{{ notice }}</p>
 
     <section class="card um-card">
       <h2 v-if="title" class="um-title">{{ title }}</h2>
@@ -191,6 +194,8 @@ async function confirmAction() {
         <button v-if="isLocked(menu.u)" role="menuitem" @click="open('unlock', menu.u)">Buka kunci akun</button>
         <hr class="um-sep" />
         <button role="menuitem" :class="{ 'adm-danger': menu.u.active }" :disabled="menu.u.is_self" @click="open('status', menu.u)">{{ menu.u.active ? "Nonaktifkan" : "Aktifkan" }}</button>
+        <!-- Hapus hanya untuk akun salah input yang belum pernah dipakai; akun yang sudah pernah login dinonaktifkan saja. -->
+        <button v-if="!menu.u.last_login_at && !menu.u.is_self" role="menuitem" class="adm-danger" @click="open('delete', menu.u)">Hapus akun</button>
       </div>
     </Teleport>
 
@@ -233,17 +238,18 @@ async function confirmAction() {
     </Modal>
 
     <!-- Reset / buka kunci / status -->
-    <Modal v-if="['reset', 'unlock', 'status'].includes(action?.kind)" :width="460" label="Konfirmasi" @close="action = null">
-      <h2 class="adm-modal-h">{{ action.kind === "reset" ? "Reset kata sandi?" : action.kind === "unlock" ? "Buka kunci akun?" : action.u.active ? "Nonaktifkan akun?" : "Aktifkan akun?" }}</h2>
+    <Modal v-if="['reset', 'unlock', 'status', 'delete'].includes(action?.kind)" :width="460" label="Konfirmasi" @close="action = null">
+      <h2 class="adm-modal-h">{{ action.kind === "delete" ? "Hapus akun?" : action.kind === "reset" ? "Reset kata sandi?" : action.kind === "unlock" ? "Buka kunci akun?" : action.u.active ? "Nonaktifkan akun?" : "Aktifkan akun?" }}</h2>
       <p class="muted">
-        <template v-if="action.kind === 'reset'">Kata sandi <b>{{ action.u.display_name }}</b> diganti dengan kata sandi sementara yang ditampilkan sekali. Semua sesi login akun ini berakhir, dan pemiliknya wajib membuat kata sandi baru saat masuk.</template>
+        <template v-if="action.kind === 'delete'">Akun <b>{{ action.u.display_name }}</b> belum pernah dipakai dan akan dihapus permanen; tidak bisa dikembalikan. Pakai ini hanya untuk akun yang salah dibuat. Akun yang sudah pernah dipakai tidak bisa dihapus, cukup dinonaktifkan.</template>
+        <template v-else-if="action.kind === 'reset'">Kata sandi <b>{{ action.u.display_name }}</b> diganti dengan kata sandi sementara yang ditampilkan sekali. Semua sesi login akun ini berakhir, dan pemiliknya wajib membuat kata sandi baru saat masuk.</template>
         <template v-else-if="action.kind === 'unlock'"><b>{{ action.u.display_name }}</b> terkunci karena gagal login berulang. Setelah dibuka, ia bisa mencoba masuk lagi dengan kata sandi yang sama.</template>
         <template v-else-if="action.u.active"><b>{{ action.u.display_name }}</b> tidak akan bisa login. Riwayat dan datanya tetap tersimpan.</template>
         <template v-else><b>{{ action.u.display_name }}</b> bisa login lagi dengan kata sandi yang sama seperti sebelumnya.</template>
       </p>
       <p v-if="formErr" class="banner bad" role="alert" style="margin-top: 12px"><span>{{ formErr }}</span></p>
       <div class="adm-modal-actions"><button class="btn" @click="action = null">Batal</button>
-        <button class="btn" :class="action.kind === 'status' && action.u.active ? 'btn-danger' : 'btn-primary'" :disabled="busy" @click="confirmAction">{{ busy ? "Memproses…" : "Ya, lanjutkan" }}</button></div>
+        <button class="btn" :class="action.kind === 'delete' || (action.kind === 'status' && action.u.active) ? 'btn-danger' : 'btn-primary'" :disabled="busy" @click="confirmAction">{{ busy ? "Memproses…" : action.kind === "delete" ? "Ya, hapus permanen" : "Ya, lanjutkan" }}</button></div>
     </Modal>
 
     <ResetRequestsDialog v-if="action?.kind === 'requests'" :platform="platform" @close="action = null" @decided="loadPending(); load(); emit('changed')" />

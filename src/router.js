@@ -22,6 +22,7 @@ router.beforeEach(async (to) => {
   if (auth.token && !auth.me) await ensureMe();             // profil gagal dimuat saat boot (gangguan sementara): coba lagi
   if (!to.meta.public && !auth.token) return { path: "/login", query: to.fullPath !== "/queue" ? { next: to.fullPath } : {} };
   if (!auth.token) return;
+  if (!auth.me) return;                                     // gangguan sementara: App.vue menahan tampilan sampai profil termuat
   // Kata sandi sementara: hanya halaman ganti kata sandi yang bisa dibuka sampai diganti (server juga menolak fitur lain).
   if (mustChangePassword()) return to.path === "/ganti-sandi" ? undefined : "/ganti-sandi";
   if (to.path === "/login" || to.path === "/ganti-sandi") return homePath();

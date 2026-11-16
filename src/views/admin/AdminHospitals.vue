@@ -5,6 +5,7 @@
 import { onMounted, onUnmounted, ref } from "vue";
 import { MoreHorizontal, Plus } from "lucide-vue-next";
 import { api, auth, errText, setHospital } from "../../api.js";
+import { noticeRef } from "../../net.js";
 import { app } from "../../store.js";
 import { dateShort } from "../../format.js";
 import Modal from "../../components/Modal.vue";
@@ -12,7 +13,7 @@ import SecretModal from "../../components/SecretModal.vue";
 import AdminUsers from "./AdminUsers.vue";
 
 const P = { platform: true };
-const hospitals = ref(null), err = ref(""), notice = ref(""), busy = ref(false), formErr = ref("");
+const hospitals = ref(null), err = ref(""), notice = noticeRef(), busy = ref(false), formErr = ref("");
 const menu = ref(null), form = ref(null), limits = ref(null), confirm = ref(null), secret = ref(null);
 
 async function load() {
@@ -70,7 +71,6 @@ async function toggle() {
 <template>
   <div class="hs">
     <p v-if="err" class="banner bad" role="alert"><span>{{ err }}</span></p>
-    <p v-if="notice" class="adm-ok" role="status">{{ notice }}</p>
 
     <section class="card hs-card">
       <div class="hs-toolbar"><h2>Rumah sakit <span class="adm-count">{{ hospitals?.length ?? 0 }}</span></h2>

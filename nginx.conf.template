@@ -21,8 +21,16 @@ server {
         add_header Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws://$host wss://$host; frame-ancestors 'self' ${FRAME_ANCESTORS}" always;
     }
 
+    # Nama host API di-resolve saat ada permintaan, bukan saat nginx menyala: frontend tetap hidup walau backend sedang
+    # mati atau belum dijalankan (permintaan /v1 dijawab 502 dan UI menampilkan "server tidak dapat dihubungi").
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
+    resolver_timeout 2s;
+
     location /v1/ {
-        proxy_pass ${API_UPSTREAM}/api/v1/;             # backend (medvoice-server) memakai prefix /api/v1
+        set $api_upstream ${API_UPSTREAM};
+        rewrite ^/v1/(.*)$ /api/v1/$1 break;            # backend (medvoice-server) memakai prefix /api/v1
+        proxy_pass $api_upstream;
+        proxy_connect_timeout 5s;                       # backend mati: cepat dijawab 502/504, tidak menggantung
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

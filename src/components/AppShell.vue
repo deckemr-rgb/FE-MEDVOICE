@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import { Activity, Bell, Building2, CalendarDays, Moon, Sun, ChevronRight, History, LayoutGrid, LogOut, Menu, Mic, ScrollText, Search, ShieldCheck, SlidersHorizontal, Stethoscope, UserRound, Users, Link2 } from "lucide-vue-next";
 import { ROLE_LABEL, adminPages, api, auth, can, canAdmin, homePath, isSuperadmin, setHospital, signOut } from "../api.js";
 import { app } from "../store.js";
+import { toast } from "../net.js";
 import { initials } from "../format.js";
 import { theme, toggleTheme } from "../theme.js";
 import Logo from "./Logo.vue";
@@ -24,7 +25,9 @@ watch(() => app.hospitalsRev, () => loadHospitals());
 // sesuai. Server tetap menolak (403) apa pun di luar izin.
 const nav = computed(() => [
   ...(can("queue:view") ? [{ to: "/queue", icon: LayoutGrid, label: "Antrean Pasien", on: route.path === "/queue" }] : []),
-  ...(can("session:record") ? [{ to: app.activeSessionId ? `/session/${app.activeSessionId}` : can("queue:view") ? "/queue" : "/history", icon: Mic, label: "Sesi Aktif", on: route.path.startsWith("/session") }] : []),
+  ...(can("session:record") ? [{ to: app.activeSessionId ? `/session/${app.activeSessionId}` : can("queue:view") ? "/queue" : "/history", icon: Mic, label: "Sesi Aktif", on: route.path.startsWith("/session"),
+    // Belum ada sesi yang sedang dikerjakan: beri tahu caranya, jangan diam saja.
+    hint: app.activeSessionId ? "" : can("queue:view") ? "Belum ada sesi aktif. Pilih pasien di Antrean Pasien lalu tekan Mulai, atau buat Sesi Manual." : "Belum ada sesi aktif. Buka salah satu sesi dari Riwayat Sesi." }] : []),
   ...(can("session:read") ? [{ to: "/history", icon: History, label: "Riwayat Sesi", on: route.path === "/history" }] : []),
   { to: "/profil", icon: UserRound, label: "Profil Saya", on: route.path === "/profil" },
 ]);
@@ -98,7 +101,7 @@ async function out() { await signOut(); Object.assign(app, { activeSessionId: nu
         <div><div class="cap">Unit hari ini</div><div class="unit-name">{{ unitName }}</div></div>
       </div>
       <nav>
-        <router-link v-for="n in nav" :key="n.label" :to="n.to" class="nav" :class="{ on: n.on }"><component :is="n.icon" :size="20" />{{ n.label }}</router-link>
+        <router-link v-for="n in nav" :key="n.label" :to="n.to" class="nav" :class="{ on: n.on }" @click="n.hint && toast(n.hint)"><component :is="n.icon" :size="20" />{{ n.label }}</router-link>
         <div v-if="canAdmin()" class="sect">{{ isSuperadmin() ? "ADMINISTRASI" : "ADMIN RS" }}</div>
         <router-link v-for="n in canAdmin() ? admin : []" :key="n.label" :to="n.to" class="nav" :class="{ on: n.on }"><component :is="n.icon" :size="20" />{{ n.label }}</router-link>
       </nav>

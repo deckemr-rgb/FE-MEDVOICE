@@ -23,14 +23,16 @@ const accepted = (c) => c.state === "terisi" || c.state === "dipilih_dokter";
 const pct = (c) => (c.confidence == null ? null : Math.round(c.confidence * 100));
 const tone = (c) => (c.confidence >= 0.85 ? "ok" : c.confidence >= 0.6 ? "mid" : "low");
 
-const open = ref(null), q = ref(""), res = ref([]), busy = ref("");
+const open = ref(null), q = ref(""), res = ref([]), busy = ref(""), searchErr = ref(""), searched = ref(false);
 let timer;
-function toggle(c) { open.value = open.value === c.id ? null : c.id; q.value = ""; res.value = []; }
+function toggle(c) { open.value = open.value === c.id ? null : c.id; q.value = ""; res.value = []; searchErr.value = ""; searched.value = false; }
 function search(c) {
-  clearTimeout(timer); res.value = [];
+  clearTimeout(timer); res.value = []; searchErr.value = ""; searched.value = false;
   if (q.value.trim().length < 2) return;
   timer = setTimeout(async () => {
-    try { res.value = await api(`/terminology/${c.system.toLowerCase()}/search?q=${encodeURIComponent(q.value.trim())}`); } catch { /* abaikan */ }
+    // Pencarian kode dilayani ai-backend (tabel terminologi): bila layanan itu mati, katakan terus terang, jangan diam.
+    try { res.value = await api(`/terminology/${c.system.toLowerCase()}/search?q=${encodeURIComponent(q.value.trim())}`, { retry: 0 }); searched.value = true; }
+    catch (e) { searchErr.value = errText(e); }
   }, 300);
 }
 async function set(c, code) {
@@ -68,6 +70,8 @@ async function set(c, code) {
             <div v-for="k in c.candidates || []" :key="k.code" class="opt" @click="set(c, k.code)"><b>{{ k.code }}</b> {{ k.display }}</div>
             <div class="srch"><Search :size="14" /><input v-model="q" :placeholder="`Cari kode ${c.system}…`" @input="search(c)" /></div>
             <div v-for="r in res" :key="r.code" class="opt" @click="set(c, r.code)"><b>{{ r.code }}</b> {{ r.display }}</div>
+            <p v-if="searchErr" class="caption" role="alert" style="color: var(--danger); margin: 6px 2px">{{ searchErr }}</p>
+            <p v-else-if="searched && !res.length" class="caption" style="margin: 6px 2px">Tidak ada kode yang cocok.</p>
           </div>
         </article>
       </template>
