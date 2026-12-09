@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { Activity, Bell, Building2, CalendarDays, Moon, Sun, ChevronRight, History, LayoutGrid, LogOut, Menu, Mic, ScrollText, Search, ShieldCheck, SlidersHorizontal, Stethoscope, UserRound, Users, Link2 } from "lucide-vue-next";
-import { ROLE_LABEL, adminPages, api, auth, can, canAdmin, homePath, isSuperadmin, setHospital, signOut } from "../api.js";
+import { ROLE_LABEL, adminPages, api, auth, can, canAdmin, canTrain, homePath, isSuperadmin, setHospital, signOut } from "../api.js";
 import { app } from "../store.js";
 import { toast } from "../net.js";
 import { initials } from "../format.js";
@@ -29,6 +29,7 @@ const nav = computed(() => [
     // Belum ada sesi yang sedang dikerjakan: beri tahu caranya, jangan diam saja.
     hint: app.activeSessionId ? "" : can("queue:view") ? "Belum ada sesi aktif. Pilih pasien di Antrean Pasien lalu tekan Mulai, atau buat Sesi Manual." : "Belum ada sesi aktif. Buka salah satu sesi dari Riwayat Sesi." }] : []),
   ...(can("session:read") ? [{ to: "/history", icon: History, label: "Riwayat Sesi", on: route.path === "/history" }] : []),
+  ...(canTrain() ? [{ to: "/fine-tuning", icon: Activity, label: "Fine-tuning", on: route.path === "/fine-tuning" }] : []),
   { to: "/profil", icon: UserRound, label: "Profil Saya", on: route.path === "/profil" },
 ]);
 const ICON = { pengguna: Users, peran: ShieldCheck, antrean: CalendarDays, integrasi: Link2, pengaturan: SlidersHorizontal, audit: ScrollText, "rumah-sakit": Building2, sistem: Activity };
@@ -141,7 +142,7 @@ async function out() { await signOut(); Object.assign(app, { activeSessionId: nu
 </template>
 
 <style scoped>
-.shell { display: grid; grid-template-columns: var(--sidebar-w) 1fr; height: 100%; }
+.shell { --page-gutter: clamp(16px, 2vw, 28px); --page-edge: max(var(--page-gutter), calc((100% - 1440px) / 2)); display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); height: 100%; }
 .bare { height: 100%; }
 .side { background: #2a1a6b; color: #fff; border-right: 0; display: flex; flex-direction: column; padding: 16px; gap: 14px; min-height: 0; }
 .brand { padding: 4px 8px 4px; }
@@ -177,7 +178,7 @@ nav { display: flex; flex-direction: column; gap: 4px; flex: 1; overflow-y: auto
 .side .ic:hover { background: rgba(255, 255, 255, .18); }
 
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.top { height: var(--topbar-h); flex: none; display: flex; align-items: center; gap: 20px; padding: 0 28px 0 28px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.top { min-height: var(--topbar-h); flex: none; display: flex; align-items: center; gap: clamp(12px, 1.5vw, 20px); padding: 8px var(--page-edge); background: var(--surface); border-bottom: 1px solid var(--border); }
 .ttl { min-width: 0; } .crumb { font-size: 12px; color: var(--subtle); line-height: 1.2; min-height: 14px; }
 .mid { flex: 1; min-width: 0; display: flex; justify-content: center; }
 .search { display: flex; align-items: center; gap: 8px; width: 300px; height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--subtle); margin-left: auto; }
@@ -185,17 +186,21 @@ nav { display: flex; flex-direction: column; gap: 4px; flex: 1; overflow-y: auto
 .mid:not(:empty) + .search { margin-left: 0; }
 .bell { border: 1px solid var(--border); }
 .bellwrap { position: relative; } .bell { position: relative; } .dot { position: absolute; top: 7px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
-.notif { display: block; padding: 6px 0; color: var(--ink); font-weight: 600; } .notif:hover { color: var(--purple-600); } .pop { position: absolute; right: 0; top: 44px; padding: 12px 16px; white-space: nowrap; box-shadow: var(--shadow-pop); z-index: 20; color: var(--muted); }
-.content { flex: 1; min-height: 0; overflow-y: auto; padding: 24px 28px 28px; }
+.notif { display: block; padding: 6px 0; color: var(--ink); font-weight: 600; } .notif:hover { color: var(--purple-600); } .pop { position: absolute; right: 0; top: 44px; padding: 12px 16px; width: max-content; max-width: min(320px, calc(100vw - 32px)); box-shadow: var(--shadow-pop); z-index: 20; color: var(--muted); }
+.content { flex: 1; min-height: 0; overflow-y: auto; padding: clamp(16px, 2vw, 24px) var(--page-edge) var(--page-gutter); }
 .burger { display: none; }
 .scrim { display: none; }
 
 @media (max-width: 960px) {
-  .shell { grid-template-columns: 1fr; }
-  .side { position: fixed; inset: 0 auto 0 0; width: var(--sidebar-w); z-index: 40; transform: translateX(-100%); transition: transform .2s; }
-  .side.open { transform: none; box-shadow: var(--shadow-pop); }
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .side { position: fixed; inset: 0 auto 0 0; width: var(--sidebar-w); z-index: 40; visibility: hidden; transform: translateX(-100%); transition: transform .2s; }
+  .side.open { visibility: visible; transform: none; box-shadow: var(--shadow-pop); }
   .scrim { display: block; position: fixed; inset: 0; background: rgba(14, 26, 46, .4); z-index: 30; }
   .burger { display: inline-grid; margin-left: -8px; }
-  .top { padding: 0 16px; gap: 12px; } .content { padding: 16px; } .search { display: none; } .mid { display: none; }
+  .top { gap: 12px; } .ttl { flex: 1; } .mid { display: none; }
+}
+@media (max-width: 640px) {
+  .top:has(.search) { flex-wrap: wrap; gap: 8px 12px; padding-block: 12px; }
+  .search { order: 1; flex: 0 0 100%; }
 }
 </style>

@@ -17,27 +17,42 @@ const REASON = {
 };
 const groups = computed(() => Object.keys(GROUP).map((sys) => ({ sys, label: GROUP[sys], rows: props.codes.filter((c) => c.system === sys) })).filter((g) => g.rows.length));
 const itemOf = (c) => props.items.find((i) => i.id === c.item_id) || {};
-const codeOf = (c) => c.final_code || c.suggested_code;
+const codeOf = (c) => c.final_code || (c.state === "saran" ? c.suggested_code : "");
 const dispOf = (c) => (c.final_code ? c.final_display : c.suggested_display);
 const accepted = (c) => c.state === "terisi" || c.state === "dipilih_dokter";
 const pct = (c) => (c.confidence == null ? null : Math.round(c.confidence * 100));
 const tone = (c) => (c.confidence >= 0.85 ? "ok" : c.confidence >= 0.6 ? "mid" : "low");
 
 const open = ref(null), q = ref(""), res = ref([]), busy = ref(""), searchErr = ref(""), searched = ref(false);
-let timer;
-function toggle(c) { open.value = open.value === c.id ? null : c.id; q.value = ""; res.value = []; searchErr.value = ""; searched.value = false; }
+const references = ref({});
+async function loadReference(event, c) {
+  const key = c.system + "/" + codeOf(c);
+  if (!event.target.open || references.value[key]?.title) return;
+  try {
+    references.value[key] = await api("/terminology/" + c.system + "/reference/" + encodeURIComponent(codeOf(c)));
+  } catch (e) { references.value[key] = { error: errText(e) }; }
+}
+const reason = ref("");
+let timer, searchRevision = 0;
+function toggle(c) { reason.value = ""; clearTimeout(timer); searchRevision++; open.value = open.value === c.id ? null : c.id; q.value = ""; res.value = []; searchErr.value = ""; searched.value = false; }
 function search(c) {
+  const revision = ++searchRevision;
   clearTimeout(timer); res.value = []; searchErr.value = ""; searched.value = false;
   if (q.value.trim().length < 2) return;
   timer = setTimeout(async () => {
     // Pencarian kode dilayani ai-backend (tabel terminologi): bila layanan itu mati, katakan terus terang, jangan diam.
-    try { res.value = await api(`/terminology/${c.system.toLowerCase()}/search?q=${encodeURIComponent(q.value.trim())}`, { retry: 0 }); searched.value = true; }
-    catch (e) { searchErr.value = errText(e); }
+    try { const rows = await api(`/terminology/${c.system.toLowerCase()}/search?q=${encodeURIComponent(q.value.trim())}`, { retry: 0 }); if (revision === searchRevision && open.value === c.id) { res.value = rows; searched.value = true; } }
+    catch (e) { if (revision === searchRevision) searchErr.value = errText(e); }
   }, 300);
 }
 async function set(c, code) {
   busy.value = c.id;
-  try { Object.assign(c, await api(`/sessions/${props.sessionId}/codes/${c.id}`, { method: "PUT", json: { code } })); open.value = null; emit("updated"); }
+  try {
+    const updated = await api(`/sessions/${props.sessionId}/codes/${c.id}`, { method: "PUT", json: { code, ...(open.value === c.id && reason.value ? { reason: reason.value } : {}) } });
+    Object.assign(c, { final_code: "", final_display: "", ...updated });
+    open.value = null;
+    emit("updated");
+  }
   catch (e) { emit("error", errText(e)); } finally { busy.value = ""; }
 }
 </script>
@@ -54,18 +69,35 @@ async function set(c, code) {
             <span v-if="codeOf(c)" class="code">{{ codeOf(c) }}</span><span v-else class="code none">—</span>
             <span class="dn">{{ codeOf(c) ? dispOf(c) || itemOf(c).teks : itemOf(c).teks }}</span>
           </div>
+          <details v-if="['ICD10','ICD9CM'].includes(c.system) && codeOf(c) && !codeOf(c).startsWith('FAKE-')" :key="codeOf(c)" class="caption" @toggle="loadReference($event, c)">
+            <summary>Sumber kode</summary>
+            <template v-if="references[c.system + '/' + codeOf(c)]?.title">
+              <a :href="references[c.system + '/' + codeOf(c)].url" target="_blank" rel="noopener noreferrer">{{ c.system === 'ICD10' ? 'WHO ICD-10 2010' : 'CMS ICD-9-CM v28' }}</a>
+              | {{ references[c.system + '/' + codeOf(c)].title }}
+              <p v-for="g in references[c.system + '/' + codeOf(c)].guidelines" :key="g.page + g.quote">{{ g.quote }} <a :href="g.url + '#page=' + g.page" target="_blank" rel="noopener noreferrer">{{ g.title }}, hlm. {{ g.page }}</a></p>
+            </template>
+            <span v-else>{{ references[c.system + '/' + codeOf(c)]?.error || 'Memuat sumber...' }}</span>
+          </details>
           <div class="r2">
-            <span class="meta">{{ STATUS[itemOf(c).status] || itemOf(c).status }}</span>
+            <span class="meta">{{ itemOf(c).reasons?.includes("pembicara_perlu_konfirmasi") ? "Pembicara perlu dikonfirmasi" : STATUS[itemOf(c).status] || itemOf(c).status }}</span>
             <template v-if="pct(c) !== null"><span class="meta">·</span><span class="conf" :class="tone(c)">Keyakinan {{ pct(c) }}%</span></template>
             <span class="sp" />
             <template v-if="!readOnly">
               <button class="btn btn-sm" :disabled="busy === c.id" @click="toggle(c)">{{ codeOf(c) ? "Ganti" : "Cari kode" }}</button>
               <button v-if="c.state === 'saran' && c.suggested_code" class="btn btn-sm btn-primary" :disabled="busy === c.id" @click="set(c, c.suggested_code)"><Check :size="14" />Terima</button>
             </template>
-            <span v-if="accepted(c)" class="pill pill-success nodot"><Check :size="13" :stroke-width="3" />Diterima</span>
+            <span v-if="c.state === 'terisi'" class="pill pill-info nodot">{{ readOnly ? "Terisi otomatis" : "Terisi otomatis · Tinjau" }}</span>
+            <span v-else-if="accepted(c)" class="pill pill-success nodot"><Check :size="13" :stroke-width="3" />Diterima</span>
           </div>
-          <p v-if="c.reason && !accepted(c)" class="why">Catatan: {{ REASON[c.reason] || c.reason }}</p>
+          <p v-if="c.reason === 'direncanakan_tidak_dikodekan' && c.suggested_code && !c.final_code" class="why">
+            Kode rencana <b>{{ c.suggested_code }}</b> · {{ c.suggested_display }}. Belum dikirim.
+          </p>
+          <p v-else-if="c.reason && !accepted(c)" class="why">Catatan: {{ REASON[c.reason] || c.reason }}</p>
           <div v-if="open === c.id" class="pick">
+            <label class="caption">Alasan koreksi (opsional)
+              <select v-model="reason" class="input"><option value="">Pilih alasan</option><option value="istilah">Istilah keliru</option><option value="status">Status klinis keliru</option><option value="spesifisitas">Kode terlalu umum atau spesifik</option><option value="lainnya">Lainnya</option></select>
+            </label>
+            <button v-if="!c.final_code && c.state === 'saran'" class="lnk" @click="set(c, null)">Tolak saran</button>
             <button v-if="c.final_code" class="lnk" @click="set(c, null)">Kosongkan kode ini</button>
             <div v-for="k in c.candidates || []" :key="k.code" class="opt" @click="set(c, k.code)"><b>{{ k.code }}</b> {{ k.display }}</div>
             <div class="srch"><Search :size="14" /><input v-model="q" :placeholder="`Cari kode ${c.system}…`" @input="search(c)" /></div>

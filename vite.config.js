@@ -16,6 +16,13 @@ export default defineConfig(({ mode }) => {
       proxy: {
         // backend (medvoice-server) memakai prefix /api/v1; frontend memanggil /v1
         "/v1": { target: env.DEV_API_UPSTREAM || "http://localhost:8090", changeOrigin: true, ws: true, rewrite: (p) => p.replace(/^\/v1/, "/api/v1") },
+        ...(env.MEDVOICE_TRAINING_UPSTREAM ? {
+          "/local-training": {
+            target: env.MEDVOICE_TRAINING_UPSTREAM,
+            changeOrigin: true,
+            rewrite: (p) => p.replace(/^\/local-training/, ""),
+          },
+        } : {}),
       },
     },
   };

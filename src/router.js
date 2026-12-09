@@ -1,5 +1,5 @@
 import { createRouter, createWebHashHistory } from "vue-router";
-import { auth, can, canAdmin, ensureMe, homePath, mustChangePassword } from "./api.js";
+import { auth, can, canAdmin, canTrain, ensureMe, homePath, mustChangePassword } from "./api.js";
 
 // Hash history: StaticFiles(html=True) di /ui tidak punya fallback SPA, dan fragmen tidak terkirim ke server/log.
 export const router = createRouter({
@@ -9,6 +9,7 @@ export const router = createRouter({
     { path: "/", redirect: "/queue" },
     { path: "/queue", component: () => import("./views/QueueView.vue") },
     { path: "/history", component: () => import("./views/HistoryView.vue") },
+    { path: "/fine-tuning", component: () => import("./views/TrainingView.vue") },
     { path: "/session/:id", component: () => import("./views/SessionView.vue") },
     { path: "/profil", component: () => import("./views/ProfileView.vue") },
     { path: "/ganti-sandi", component: () => import("./views/ForcePasswordView.vue") },
@@ -30,5 +31,6 @@ router.beforeEach(async (to) => {
   // ke halaman awal pengguna itu; "/profil" selalu boleh, jadi tidak ada pengalihan berputar.
   const need = to.path.startsWith("/admin") ? null : to.path === "/queue" ? "queue:view" : to.path === "/history" || to.path.startsWith("/session") ? "session:read" : null;
   if (to.path.startsWith("/admin") && !canAdmin()) return homePath();
+  if (to.path === "/fine-tuning" && !canTrain()) return homePath();
   if (need && !can(need)) return homePath();
 });

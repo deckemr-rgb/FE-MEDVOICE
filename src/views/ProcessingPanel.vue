@@ -21,8 +21,10 @@ async function poll() {
     if (s.status !== "processing") return emit("done");
     const stt = s.jobs.find((j) => j.kind === "stt");
     if (stt && stt.status === "succeeded" && !shown.value) {          // transkrip tampil segera, tanpa menunggu ekstraksi
-      shown.value = true;
-      try { segs.value = (await api(`/sessions/${props.session.id}/review`)).transcript.segments; } catch { /* tampil di layar hasil */ }
+      try {
+        segs.value = (await api(`/sessions/${props.session.id}/review`)).transcript.segments;
+        shown.value = true;
+      } catch { /* coba lagi pada pembaruan berikutnya */ }
     }
   } catch { /* coba lagi */ }
   if (alive) timer = setTimeout(poll, 2500);

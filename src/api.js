@@ -31,6 +31,7 @@ export const setMustChangeHandler = (fn) => { onMustChange = fn; };
 export async function api(path, opts = {}) {
   let { method = "GET", json, body, signal, platform = false, timeout, retry } = opts;
   const headers = {};
+  if (opts.training && opts.roleplayConsent) headers["X-Roleplay-Consent"] = "yes";
   const used = auth.token;                                   // token yang dipakai permintaan ini (bisa diganti di tengah jalan)
   if (used) headers.Authorization = "Bearer " + used;
   // Pengelola platform bekerja DI DALAM sebuah RS: server memperlakukan request sebagai pengelola penuh RS itu.
@@ -49,9 +50,10 @@ export async function api(path, opts = {}) {
       if (signal) { if (signal.aborted) ctl.abort(); else signal.addEventListener("abort", onAbort, { once: true }); }
       const t = limit ? setTimeout(() => { timedOut = true; ctl.abort(); }, limit) : null;
       try {
-        r = await fetch("/v1" + path, { method, headers, body, signal: ctl.signal });
+        r = await fetch((opts.training ? "/local-training" : "/v1") + path, { method, headers, body, signal: ctl.signal });
         data = null;
-        try { data = await r.json(); } catch { /* badan kosong atau bukan JSON */ }
+        if (opts.download && r.ok) data = await r.blob();
+        else { try { data = await r.json(); } catch { /* badan kosong atau bukan JSON */ } }
       } catch (e) {
         if (signal?.aborted) throw e;                          // dibatalkan pemanggil (mis. pindah halaman): bukan gangguan
         markDown();                                            // pita koneksi langsung tampil; percobaan ulang berjalan di belakang
@@ -88,6 +90,9 @@ export async function api(path, opts = {}) {
   }
   return data;
 }
+
+export const canTrain = () => import.meta.env?.VITE_MEDVOICE_TRAINING === "1" &&
+  !auth.embed && auth.me?.email === "budi@rs-saya.example" && can("session:record");
 
 // ---- sesi bergulir
 // Selama pengguna aktif (ada permintaan yang berhasil) dan token sudah melewati separuh masa berlakunya, token ditukar

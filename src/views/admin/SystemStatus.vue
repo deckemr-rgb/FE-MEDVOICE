@@ -59,6 +59,18 @@ const clock = (t) => t.toLocaleTimeString("id-ID", { hour12: false }).replace(/\
       </div>
     </section>
 
+    <section v-if="d?.ai.knowledge" class="card adm-box">
+      <header class="adm-cardhead"><h2>Cakupan pengetahuan klinis</h2></header>
+      <dl class="sys-body adm-kv">
+        <dt>Diagnosis dengan kutipan yang disetujui penelaah</dt><dd>{{ d.ai.knowledge.verified_diagnoses }}</dd>
+        <dt>Pedoman di staging</dt><dd>{{ d.ai.knowledge.guidelines }} dokumen, {{ d.ai.knowledge.staged_pages }} halaman</dd>
+        <template v-for="src in d.ai.knowledge.source_checks" :key="src.source">
+          <dt>{{ src.source }}</dt><dd>{{ { unchanged: 'Sesuai snapshot', changed: 'Rilis berubah, perlu diperiksa', unavailable: 'Sumber gagal diakses' }[src.status] }} ({{ new Date(src.checked_at).toLocaleDateString('id-ID') }})</dd>
+        </template>
+        <dt>Verifikasi berkas katalog</dt><dd>{{ new Date(d.ai.knowledge.catalog_verified_at).toLocaleString('id-ID') }}</dd>
+      </dl>
+    </section>
+
     <section v-if="d" class="card adm-box">
       <header class="adm-cardhead"><Server :size="18" class="sys-ico" /><h2>Nilai bawaan server</h2></header>
       <div class="sys-body">

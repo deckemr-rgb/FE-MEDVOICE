@@ -9,6 +9,10 @@ const props = defineProps({ items: { type: Array, default: () => [] }, selected:
 const emit = defineEmits(["select"]);
 
 const STATUS = { dinyatakan_dokter: "Dinyatakan dokter", dilaporkan_pasien: "Dilaporkan pasien", dinegasi: "Dinegasi", direncanakan: "Direncanakan" };
+const reasonLabel = (reason) => ({
+  status_tindakan_perlu_tinjauan: "Periksa penolakan, pembatalan atau penundaan dalam kutipan",
+  pembicara_perlu_konfirmasi: "Konfirmasikan siapa yang berbicara",
+}[reason] || reason.replaceAll("_", " "));
 const order = Object.keys(FIELD);
 const rows = computed(() => [...props.items].sort((a, b) => order.indexOf(a.field) - order.indexOf(b.field) || a.start_ms - b.start_ms));
 const text = (i) => i.teks || [i.nama, i.dosis].filter(Boolean).join(" ") || i.evidence;
@@ -21,12 +25,13 @@ const text = (i) => i.teks || [i.nama, i.dosis].filter(Boolean).join(" ") || i.e
       <span class="ic"><component :is="FIELD[i.field]?.icon || Activity" :size="20" /></span>
       <span class="tx">
         <span class="lb">{{ FIELD[i.field]?.label || i.field }}
+          <span v-if="i.diagnosis_role" class="pill nodot">{{ i.diagnosis_role === 'komorbiditas' ? 'Komorbiditas' : 'Diagnosis ' + i.diagnosis_role }}</span>
           <span v-if="i.verdict === 'ditandai'" class="pill pill-warning nodot">Perlu dicek</span>
           <span v-if="i.verdict === 'ditolak'" class="pill pill-danger nodot">Ditolak validator</span>
           <span v-if="i.status === 'dinegasi' || i.status === 'direncanakan'" class="pill nodot">{{ STATUS[i.status] }}</span>
         </span>
         <span class="vl">{{ text(i) }}</span>
-        <span v-if="i.verdict !== 'diterima' && i.reasons && i.reasons.length" class="rs">{{ i.reasons.join(", ") }}</span>
+        <span v-if="i.verdict !== 'diterima' && i.reasons && i.reasons.length" class="rs">{{ i.reasons.map(reasonLabel).join(", ") }}</span>
       </span>
       <span class="tm">{{ mmss(i.start_ms) }}</span>
     </button>

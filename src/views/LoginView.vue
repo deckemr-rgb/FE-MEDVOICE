@@ -97,8 +97,8 @@ async function sendForgot() {
 </template>
 
 <style scoped>
-.login { display: grid; grid-template-columns: 640px 1fr; min-height: 100%; background: var(--surface); }
-.hero { position: relative; overflow: hidden; background: var(--grad-hero); color: #fff; padding: 56px; display: flex; flex-direction: column; justify-content: space-between; }
+.login { display: grid; grid-template-columns: minmax(0, 48fr) minmax(0, 52fr); min-height: 100%; background: var(--surface); }
+.hero { position: relative; overflow: hidden; background: var(--grad-hero); color: #fff; padding: clamp(28px, 4vw, 72px); display: flex; flex-direction: column; justify-content: space-between; gap: clamp(24px, 6vh, 64px); }
 .hero > :not(.deco) { position: relative; z-index: 1; }
 
 /* hiasan lingkaran: murni dekorasi, transparan agar teks tetap terbaca */
@@ -119,14 +119,14 @@ async function sendForgot() {
 @keyframes drift { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-14px); } }
 @media (prefers-reduced-motion: reduce) { .circ { animation: none; } }
 .top { display: flex; align-items: center; }
-.hero-logo { display: block; width: 240px; max-width: 100%; height: auto; }
-.copy h1 { font-size: 40px; line-height: 1.15; font-weight: 700; letter-spacing: -.01em; max-width: 480px; }
+.hero-logo { display: block; width: clamp(180px, 18vw, 240px); max-width: 100%; height: auto; }
+.copy h1 { font-size: clamp(30px, 3vw, 46px); line-height: 1.15; font-weight: 700; letter-spacing: -.01em; max-width: 18ch; }
 .copy p { margin-top: 20px; font-size: 16px; line-height: 1.65; max-width: 520px; color: rgba(255,255,255,.92); }
 .copy ul { list-style: none; padding: 0; margin: 28px 0 0; display: grid; gap: 14px; }
 .copy li { display: flex; align-items: center; gap: 12px; }
-.copy li span { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: rgba(255,255,255,.18); }
+.copy li span { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: rgba(255,255,255,.18); }
 .foot { font-size: 12px; color: rgba(255,255,255,.75); }
-.formside { display: grid; place-items: center; padding: 32px; }
+.formside { display: grid; place-items: center; padding: clamp(20px, 4vw, 48px); }
 .form { width: 100%; max-width: 400px; display: grid; gap: 18px; }
 .lg { display: grid; place-items: center; margin-bottom: 10px; }
 .c { text-align: center; } .sub { margin-top: -14px; }
@@ -136,7 +136,7 @@ async function sendForgot() {
 .in .input { padding-left: 38px; }
 .eye { position: absolute; right: 6px; width: 36px; height: 36px; display: grid; place-items: center; border: 0; background: none; color: var(--muted); }
 .forgotbox { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); margin-top: -6px; }
-.lrow { display: flex; justify-content: space-between; align-items: baseline; } .forgot { font-size: 13px; font-weight: 600; color: var(--purple-600); }
+.lrow { display: flex; flex-wrap: wrap; gap: 4px 8px; justify-content: space-between; align-items: baseline; } .forgot { font-size: 13px; font-weight: 600; color: var(--purple-600); }
 .or { display: flex; align-items: center; gap: 12px; color: var(--subtle); font-size: 12px; } .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
-@media (max-width: 960px) { .login { grid-template-columns: 1fr; } .hero { display: none; } }
+@media (max-width: 760px) { .login { grid-template-columns: minmax(0, 1fr); } .hero { display: none; } }
 </style>

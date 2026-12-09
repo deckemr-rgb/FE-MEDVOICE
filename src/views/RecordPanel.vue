@@ -123,11 +123,11 @@ const pick = (k, e) => { files.value[k] = e.target.files[0] || null; };
             <div class="time" data-testid="timer">{{ mmss(elapsedMs) }}</div>
           </div>
           <Waveform class="wf" :levels="levels" :still="status !== 'recording'" :height="mobile ? 44 : 52" />
-          <div class="btns">
-            <button v-if="!mobile" class="btn jeda" :disabled="status === 'uploading'" @click="status === 'paused' ? rec.resume() : rec.pause()">
+          <div v-if="!mobile" class="btns">
+            <button class="btn jeda" :disabled="status === 'uploading'" @click="status === 'paused' ? rec.resume() : rec.pause()">
               <component :is="status === 'paused' ? Play : Pause" :size="16" />{{ status === "paused" ? "Lanjut" : "Jeda" }}
             </button>
-            <button v-if="!mobile" class="btn btn-danger" :disabled="status === 'uploading'" data-testid="stop" @click="confirmStop = true"><Square :size="14" />{{ status === "uploading" ? "Mengunggah…" : "Selesai & Proses" }}</button>
+            <button class="btn btn-danger" :disabled="status === 'uploading'" data-testid="stop" @click="confirmStop = true"><Square :size="14" />{{ status === "uploading" ? "Mengunggah…" : "Selesai & Proses" }}</button>
           </div>
         </header>
 
@@ -181,9 +181,9 @@ const pick = (k, e) => { files.value[k] = e.target.files[0] || null; };
 </template>
 
 <style scoped>
-.rec { display: grid; grid-template-columns: 1fr 380px; gap: 20px; height: 100%; min-height: 0; }
-.main { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-.bar { display: flex; align-items: center; gap: 16px; padding: 16px 20px; background: var(--grad-hero); color: #fff; flex: none; }
+.rec { display: grid; grid-template-columns: minmax(0, 1fr) clamp(240px, 27%, 380px); gap: 20px; height: 100%; min-height: 0; max-width: 1400px; margin-inline: auto; }
+.main { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: clamp(10px, 1.2vw, 16px); padding: 16px 20px; background: var(--grad-hero); color: #fff; flex: none; }
 .micwrap { position: relative; flex: none; width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; background: rgba(217, 54, 54, .28); }
 .micwrap.live::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid rgba(217, 54, 54, .55); animation: ring 1.6s ease-out infinite; }
 @keyframes ring { from { transform: scale(.9); opacity: 1; } to { transform: scale(1.25); opacity: 0; } }
@@ -216,19 +216,20 @@ const pick = (k, e) => { files.value[k] = e.target.files[0] || null; };
 
 .dlg-back { position: fixed; inset: 0; z-index: 100; background: rgba(14, 26, 46, .45); display: grid; place-items: center; padding: 16px; }
 .dlg { background: var(--surface); border-radius: 16px; padding: 24px; max-width: 440px; width: 100%; display: grid; gap: 10px; box-shadow: var(--shadow-pop); }
-.dlg-f { display: flex; justify-content: flex-end; gap: 10px; margin-top: 10px; }
+.dlg-f { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 10px; }
 
 /* Mobile (desain "10 · Mobile · Rekam") */
-.rec.mobile { grid-template-columns: 1fr; position: fixed; inset: 0; z-index: 50; background: var(--surface); }
+.rec.mobile { grid-template-columns: minmax(0, 1fr); position: fixed; inset: 0; height: auto; z-index: 50; background: var(--surface); }
 .rec.mobile .main { border: 0; border-radius: 0; box-shadow: none; }
 .rec.mobile .bar { flex-direction: column; align-items: center; gap: 10px; padding: 18px 20px 22px; position: relative; text-align: center; }
 .rec.mobile .x { position: absolute; right: 12px; top: 12px; border: 0; background: none; color: #fff; width: 40px; height: 40px; display: grid; place-items: center; }
-.rec.mobile .micwrap { display: none; } .rec.mobile .clock { order: 1; } .rec.mobile .wf { order: 2; min-width: 0; width: 100%; } .rec.mobile .state { justify-content: center; order: 3; margin-top: 4px; color: #ff9b9b; }
+.rec.mobile .micwrap { display: none; } .rec.mobile .clock { order: 1; } .rec.mobile .wf { order: 2; flex: none; width: 100%; } .rec.mobile .state { justify-content: center; order: 3; margin-top: 4px; color: #ff9b9b; }
 .rec.mobile .time { font-size: 44px; }
 .mbar { flex: none; display: flex; justify-content: space-around; align-items: flex-end; padding: 14px 12px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); }
 .mb { display: grid; justify-items: center; gap: 4px; border: 0; background: none; font-size: 12px; color: var(--muted); width: 80px; } .mb.ghost { visibility: hidden; }
 .mb .c { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--bg); color: var(--heading); }
 .mb .c.red { width: 72px; height: 72px; background: var(--danger); color: #fff; box-shadow: 0 0 0 8px rgba(217, 54, 54, .14); } .mb.big b { color: var(--ink); }
-@media (max-width: 1100px) { .rec:not(.mobile) { grid-template-columns: 1fr; } .side { display: none; } }
+@media (max-width: 1100px) { .rec:not(.mobile) { grid-template-columns: minmax(0, 1fr); } .side { display: none; } }
 @media (max-width: 640px) { .g2, .g3 { grid-template-columns: 1fr; } }
+@media (max-width: 420px) { .dlg-f .btn { width: 100%; } }
 </style>

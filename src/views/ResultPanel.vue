@@ -19,7 +19,7 @@ const id = () => props.session.id;
 const EMPTY = "Tidak disebutkan";
 const NOTICE = {
   stt_kosong_isi_manual: "Transkrip kosong. Isi SOAP secara manual.",
-  json_llm_rusak_isi_manual: "Ekstraksi otomatis gagal dua kali. Isi SOAP secara manual.",
+  json_llm_rusak_isi_manual: "Ekstraksi otomatis gagal. Isi SOAP secara manual.",
   kualitas_draft_rendah: "Kualitas draft rendah (banyak butir ditolak validator). Periksa dengan teliti.",
   pipeline_gagal_isi_manual: "Pemrosesan otomatis tidak berjalan (layanan AI tidak aktif atau gagal). Isi SOAP secara manual di tab SOAP, lalu setujui dan kirim seperti biasa.",
   transkrip_sudah_dihapus_sesuai_retensi: "Transkrip sudah dihapus sesuai kebijakan retensi.",
@@ -33,9 +33,15 @@ let uid = 0, timer = null, chain = Promise.resolve();
 
 // Jejak sesi: siapa melakukan apa dan kapan pada sesi ini (tanpa isi transkrip/SOAP). Dimuat saat tabnya dibuka.
 const TRAIL = { "session.create": "Sesi dibuat (persetujuan pasien tercatat)", "audio.upload": "Audio diunggah", "session.finish": "Rekaman diselesaikan",
-  "audio.deleted": "Audio dihapus setelah transkripsi", "soap.ai_generated": "Draf SOAP disusun AI", "review.view": "Hasil dibuka untuk ditinjau",
+  "audio.deleted": "Audio dihapus sesuai kebijakan retensi", "soap.ai_generated": "Draf SOAP disusun AI", "review.view": "Hasil dibuka untuk ditinjau",
   "code.set": "Kode dipilih", "soap.edit": "SOAP diedit", "soap.approve": "SOAP disetujui", "simrs.submit": "SOAP dikirim ke SIMRS", "simrs.submit_failed": "Pengiriman ke SIMRS gagal" };
 const WHO = { user: "Pengguna", api_client: "SIMRS (kunci API)", system: "Sistem", ai: "AI" };
+const extractionErrors = {
+  ollama_model_missing: "Model ekstraksi belum tersedia di layanan AI lokal.",
+  extraction_provider_unavailable: "Layanan AI lokal gagal memproses transkrip.",
+  analysis_timeout: "Waktu pemrosesan transkrip habis.",
+  llm_json_invalid: "Hasil ekstraksi gagal divalidasi.",
+};
 const trail = ref(null), trailErr = ref("");
 async function loadTrail() {
   trailErr.value = "";
@@ -133,7 +139,11 @@ function delRow(r) {
   if (!draft.value.some((x) => x.section === r.section)) draft.value.splice(i, 0, { uid: ++uid, id: null, section: r.section, text: EMPTY, evidence_item_ids: [], flagged: false, is_ai_suspicion: false });
 }
 const vFit = { mounted: fit, updated: fit };
-function fit(el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; }
+function fit(el) {
+  if (CSS.supports("field-sizing", "content")) return;
+  el.style.height = "auto";
+  el.style.height = el.scrollHeight + "px";
+}
 function goSource(r) {
   const first = r.evidence_item_ids.find((x) => items.value.some((i) => i.id === x));
   if (first) { selectedItem.value = first; tab.value = "info"; }
@@ -183,7 +193,13 @@ const canSend = computed(() => ack.value && !busy.value && !!draft.value.some(re
   <div v-else-if="!review" class="load"><span class="spinner" /></div>
   <SubmittedPanel v-else-if="status === 'submitted' && tab === 'done'" :session="session" :review="review" @next="emit('next')" @back="tab = 'soap'" />
   <div v-else class="res">
-    <div v-for="n in review.notices" :key="n" class="banner" :class="{ bad: n === 'kualitas_draft_rendah' }">{{ NOTICE[n] || n }}</div>
+    <p v-if="segs.length && extractionErrors[review.job_errors?.extract]" class="banner bad" role="alert">
+      {{ extractionErrors[review.job_errors.extract] }} Transkrip tersimpan dan dapat ditinjau.
+    </p>
+    <div v-for="n in review.notices" :key="n" class="banner" :class="{ bad: n === 'kualitas_draft_rendah' }">
+      <template v-if="n === 'pipeline_gagal_isi_manual' && review.job_errors?.stt === 'ai_connect'">Audio sudah diunggah, tetapi koneksi ke layanan pengenal suara terputus sebelum transkrip tersimpan. Info Klinis, SOAP, dan kode belum terbentuk. Buka Jejak Sesi untuk melihat tahapan yang tercatat.</template>
+      <template v-else>{{ NOTICE[n] || n }}</template>
+    </div>
 
     <section class="card top">
       <header class="hd">
@@ -210,7 +226,11 @@ const canSend = computed(() => ack.value && !busy.value && !!draft.value.some(re
       <!-- Transkrip -->
       <div v-if="tab === 'transkrip'" class="pane tr">
         <div class="trl">
-          <ChatBubble v-for="s in segs" :id="'seg' + s.idx" :key="s.idx" :speaker="s.speaker" :time="mmss(s.start_ms)" :text="s.text" :highlight="hl.has(s.idx)" />
+          <template v-for="s in segs" :key="s.idx">
+            <ChatBubble :id="'seg' + s.idx" :speaker="s.speaker" :time="mmss(s.start_ms)" :text="s.text" :highlight="hl.has(s.idx)" />
+            <p v-if="s.audio_review === 'confirm'" class="caption" role="status">Periksa ucapan ini sebelum memasukkannya ke SOAP.</p>
+            <details v-if="s.raw_text && (s.raw_text !== s.text || s.audio_review)" class="caption"><summary>Bandingkan dengan transkrip asli</summary>{{ s.raw_text }}<p v-if="s.alternate_text">Pembacaan ulang: {{ s.alternate_text }}</p></details>
+          </template>
           <div v-if="!segs.length" class="banner bad">{{ review.job_errors?.stt && review.job_errors.stt !== "None" ? `Pengenalan suara gagal (kode: ${review.job_errors.stt}). Periksa layanan STT.` : review.transcript.is_empty ? "Tidak ada ucapan terdeteksi pada rekaman." : "Transkrip tidak tersedia (mungkin sudah dihapus sesuai retensi)." }}</div>
         </div>
         <aside v-if="review.missed.length" class="missed">
@@ -227,7 +247,7 @@ const canSend = computed(() => ack.value && !busy.value && !!draft.value.some(re
           <div ref="srcBox" class="sb">
             <ChatBubble v-for="s in segs" :key="s.idx" :class="{ hlrow: hl.has(s.idx) }" :speaker="s.speaker" :time="mmss(s.start_ms)" :text="s.text" :highlight="hl.has(s.idx)" :marks="hl.has(s.idx) && selected ? [selected.evidence] : []" />
           </div>
-          <footer class="sf">Klik item di kiri untuk melihat kalimat asalnya</footer>
+          <footer class="sf">Pilih item klinis untuk melihat kalimat asalnya</footer>
         </aside>
       </div>
 
@@ -313,7 +333,7 @@ const canSend = computed(() => ack.value && !busy.value && !!draft.value.some(re
 
 <style scoped>
 .load { display: grid; place-items: center; padding: 60px; }
-.res { display: grid; gap: 14px; max-width: 1400px; margin: 0 auto; }
+.res { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; max-width: 1400px; margin: 0 auto; container-type: inline-size; }
 .top { overflow: hidden; }
 .hd { display: flex; align-items: center; gap: 14px; padding: 16px 20px; flex-wrap: wrap; } .who { flex: 1; min-width: 0; } .nm { font-weight: 700; font-size: 16px; }
 .trail { padding: 20px; }
@@ -326,12 +346,12 @@ const canSend = computed(() => ack.value && !busy.value && !!draft.value.some(re
 .tabs button.on { color: var(--purple-600); font-weight: 700; border-bottom-color: var(--purple-600); }
 .n { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--purple-100); color: var(--purple-600); font-size: 11px; font-weight: 700; }
 .pane { padding: 20px; }
-.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); gap: 20px; align-items: start; }
-.soap { grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); }
-.src { display: flex; flex-direction: column; max-height: 640px; min-height: 420px; overflow: hidden; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) clamp(290px, 34%, 420px); gap: 20px; align-items: start; }
+.soap { grid-template-columns: minmax(0, 1fr) clamp(270px, 33%, 400px); }
+.src { display: flex; flex-direction: column; max-height: min(62dvh, 640px); overflow: hidden; }
 .sh { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--border); } .lk { color: var(--purple-600); } .sp { margin-left: auto; }
 .sb { flex: 1; overflow-y: auto; padding: 10px 8px; position: relative; } .sf { padding: 12px 16px; border-top: 1px solid var(--border); font-size: 12px; color: var(--subtle); }
-.tr { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; } .trl { max-width: 860px; }
+.tr { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; } .tr:has(.missed) { grid-template-columns: minmax(0, 1fr) clamp(220px, 26%, 300px); } .trl { max-width: 860px; }
 .missed { align-self: start; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 14px; display: grid; gap: 6px; } .mi { text-align: left; border: 0; background: none; padding: 6px 8px; border-radius: 6px; } .mi:hover { background: var(--bg); }
 .foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--border); flex-wrap: wrap; } .ft { display: flex; align-items: center; gap: 8px; font-size: 13px; } .sp2 { color: var(--purple-600); }
 
@@ -342,11 +362,26 @@ const canSend = computed(() => ack.value && !busy.value && !!draft.value.some(re
 .rows { display: grid; gap: 4px; padding-left: 44px; }
 .row { display: flex; align-items: flex-start; gap: 6px; padding: 2px 6px; border-radius: 8px; border: 1px solid transparent; } .row:hover, .row:focus-within { border-color: var(--border); }
 .row.flg { background: var(--warning-bg); border-color: color-mix(in srgb, var(--warning) 35%, transparent); } .row.sus { background: var(--purple-50); }
-.row textarea { flex: 1; min-width: 0; border: 0; outline: 0; resize: none; background: transparent; line-height: 1.6; padding: 4px 0; overflow: hidden; } .row.empty textarea { color: var(--subtle); font-style: italic; }
+.row textarea { flex: 1; min-width: 0; min-height: calc(1.6em + 8px); field-sizing: content; border: 0; outline: 0; resize: none; background: transparent; line-height: 1.6; padding: 4px 0; overflow: auto; } .row.empty textarea { color: var(--subtle); font-style: italic; }
 .row .pill { margin-top: 5px; } .ib { flex: none; width: 28px; height: 28px; margin-top: 2px; border: 0; background: none; color: var(--subtle); border-radius: 6px; display: grid; place-items: center; opacity: 0; } .row:hover .ib, .row:focus-within .ib { opacity: 1; } .ib:hover { background: var(--bg); color: var(--ink); }
 .add { margin: 6px 0 0 44px; display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--purple-600); font-size: 13px; font-weight: 600; padding: 4px 6px; border-radius: 6px; } .add:hover { background: var(--purple-50); }
 .sfoot { display: flex; align-items: center; justify-content: space-between; padding: 12px 20px; border-top: 1px solid var(--border); } .saved.bad { color: var(--danger); }
 .ap { display: grid; gap: 10px; padding: 14px 16px 16px; border-top: 1px solid var(--border); }
-.cf { display: flex; justify-content: flex-end; gap: 10px; }
-@media (max-width: 1100px) { .two, .soap, .tr { grid-template-columns: 1fr; } .src { max-height: 420px; } .rows { padding-left: 0; } .add { margin-left: 0; } }
+.cf { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+@container (width < 820px) {
+  .two, .tr:has(.missed) { grid-template-columns: minmax(0, 1fr); }
+  .src { max-height: min(55dvh, 420px); }
+  .rows { padding-left: 0; }
+  .add { margin-left: 0; }
+}
+@container (width < 540px) {
+  .hd, .foot, .sfoot, .sec, .pane { padding-inline: 12px; }
+  .tabs { flex-wrap: wrap; gap: 0 4px; padding-inline: 6px; }
+  .tabs button { height: 40px; gap: 4px; padding-inline: 7px; }
+  .row:has(.pill) { flex-wrap: wrap; }
+  .row:has(.pill) textarea { flex-basis: 100%; }
+  .ib { opacity: 1; }
+  .ap .btn { height: auto; min-height: 48px; padding-block: 8px; white-space: normal; }
+}
+@media (hover: none) { .ib { opacity: 1; } }
 </style>
